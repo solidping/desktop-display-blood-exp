@@ -1,7 +1,7 @@
 /// SolidPing Display: the incidents and failing checks of a SolidPing organization, live, in a native window.
 namespace display
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.1.0" // x-release-please-version
 
 /// Does what the window asked for. What takes time goes to the action task.
 priv fn dispatch(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Channel<Command>, move c: Command) needs { WakeSys } {
@@ -86,7 +86,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
 }
 
 priv fn run(saved: Saved)
-    needs { ui.WindowHost, ui.desktop.Host, WakeSys, http.Client, http.HostLookup, std.tasks.Tasks, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
+    needs { ui.WindowHost, ui.desktop.Host, WakeSys, http.Client, http.HostLookup, std.tasks.Tasks, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, tls.Tls } {
     let w = std.sync.Shared.new_mutex<World>(World {
         account: Account { server: saved.server.clone(), token: saved.token.clone(), org: "" }
     })
@@ -111,7 +111,7 @@ pub fn main() -> u8 {
         std.sys.Dns.Live, std.os.Libc, ui.WindowHost, ui.desktop.DesktopSys, WakeSys
         std.tasks.Tasks = std.tasks.PoolTasks
     } {
-        provide { http.DnsLookup, ui.desktop.Host.Live } {
+        provide { http.DnsLookup, ui.desktop.Host.Live, tls.Unaudited } {
             provide { http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
                 std.sys.Process.ignore_sigpipe()
                 if std.os.args().contains("--version") {

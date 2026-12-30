@@ -19,6 +19,22 @@ window for macOS and Linux. No browser and no Electron: one 3 MB program.
 - Opens an incident or a check in the dashboard when you click it.
 - Never shows old news as live: "Reconnecting", then "Not live" after 1 minute and "Server not reached" after 3.
 
+## Install
+
+Each [release](https://github.com/solidping/desktop-display-blood-exp/releases/latest) has one file per platform:
+
+| Platform | File |
+|---|---|
+| macOS 15 or newer, Apple silicon | `solidping-display-macos-arm64.tar.gz` |
+| Linux, x86-64 | `solidping-display-linux-x86_64.tar.gz` |
+| Linux, arm64 | `solidping-display-linux-arm64.tar.gz` |
+
+Unpack it and run `./solidping-display`. The program is not signed by Apple: if you downloaded it with a browser, macOS
+refuses to open it until you run `xattr -d com.apple.quarantine solidping-display`.
+
+Linux needs glibc 2.39 (Ubuntu 24.04, Debian 13), a Vulkan driver, and FreeType, HarfBuzz, Fontconfig, xkbcommon,
+Wayland and XCB, which a desktop usually has.
+
 ## Sign in
 
 Start it, keep `https://solidping.io` or type the address of your own server, and approve the code in your browser. You
@@ -31,7 +47,7 @@ The token field shows the token as you type it: BLOOD's interface kit has no mas
 
 ## Build
 
-You need [BLOOD](https://blood-lang.org) 0.0.26.
+You need [BLOOD](https://blood-lang.org) v0.0.27.
 
 On macOS, with Xcode Command Line Tools 16.3 or newer:
 
