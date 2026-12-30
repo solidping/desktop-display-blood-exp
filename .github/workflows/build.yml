@@ -7,6 +7,10 @@ on:
         description: What to build, the commit of the run when empty
         type: string
         default: ""
+      release:
+        description: Whether the programs update themselves
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -29,6 +33,8 @@ jobs:
       - run: blood lint
       - run: blood test
       - run: scripts/package.sh
+        env:
+          RELEASE: ${{ inputs.release && '1' || '' }}
       - name: Run the packed program
         run: |
           mkdir /tmp/try && tar xzf "dist/solidping-display-${{ matrix.platform }}.tar.gz" -C /tmp/try

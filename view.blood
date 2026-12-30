@@ -7,6 +7,8 @@ pub enum Msg {
     OpenIncident(str)
     OpenCheck(str)
     OpenDashboard
+    Restart
+    OpenReleases
     Acknowledge { uid: str, on: bool }
     ServerEdited(ui.FieldChange)
     TokenEdited(ui.FieldChange)
@@ -127,6 +129,7 @@ pub fn draw(f: Face, mut v: ui.View<Msg>) {
             sign_in(f, mut v)
         } else {
             top_bar(f, mut v)
+            update_bar(f, mut v)
             board(f, mut v)
         }
     }
@@ -160,6 +163,21 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
     }
     let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
     v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+}
+
+/// A new version, in one quiet line: it is never as important as an incident.
+priv fn update_bar(f: Face, mut v: ui.View<Msg>) {
+    let (text, label, msg) = match f.world.update {
+        .None => return
+        .Installed(version) => ("Version $version is installed", "Restart", Msg.Restart)
+        .Available(version) => ("Version $version is available, but this program cannot replace itself", "Download", Msg.OpenReleases)
+    }
+    let bar = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 8.0) })
+    v.row("update", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
+        symbol(mut v, "i", "arrow.clockwise", 14.0, PRIMARY)
+        put_line(mut v, "text", text, 13.0, ui.FACE_MEDIUM, FG)
+        button(mut v, "do", label, .Secondary, false, false, move msg)
+    }
 }
 
 priv fn board(f: Face, mut v: ui.View<Msg>) {

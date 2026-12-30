@@ -121,3 +121,28 @@ test "a pasted token signs in and leaves the field" {
     assert f.out[0] == Command.Switch(Account { server: "https://acme.com", token: "pat_example", org: "" })
     assert f.token.value.is_empty()
 }
+
+test "only a higher version is an update" {
+    assert is_newer("0.2.0", "0.1.9")
+    assert is_newer("0.10.0", "0.9.0")
+    assert is_newer("1.0.0", "0.99.99")
+    assert !is_newer("0.1.0", "0.1.0")
+    assert !is_newer("0.1.0", "0.2.0")
+    for bad in ["", "1", "1.2", "1.2.3.4", "1..3", "1.2.", "v1.2.3", "1.2.3-rc1"] { assert !is_newer(bad, "0.0.0") }
+}
+
+test "a release is signed for one platform, version and archive" {
+    // From a key made for this test alone.
+    let key = "jKjA2M1gF+eTEgwlkc/6hH2vfs85U+ZZCMRhqP7Q9NM="
+    let good = Release {
+        version: "1.2.3"
+        sha256: "abababababababababababababababababababababababababababababababab"
+        signature: "b6C7TfiR5bxF0brgJtuAsy6b8UqH3rEtyaERVb9EWLsUojh4y/SmZgyzCdmQyPVj8CTUmLX5p9/hzob1FLZGBg=="
+    }
+    assert is_signed(good, "linux-x86_64", key)
+    assert !is_signed(good, "linux-arm64", key)
+    assert !is_signed(Release { version: "1.2.4", ..good.clone() }, "linux-x86_64", key)
+    assert !is_signed(Release { sha256: "00", ..good.clone() }, "linux-x86_64", key)
+    assert !is_signed(Release { signature: "", ..good.clone() }, "linux-x86_64", key)
+    assert !is_signed(good, "linux-x86_64", "")
+}

@@ -35,6 +35,18 @@ refuses to open it until you run `xattr -d com.apple.quarantine solidping-displa
 Linux needs glibc 2.39 (Ubuntu 24.04, Debian 13), a Vulkan driver, and FreeType, HarfBuzz, Fontconfig, xkbcommon,
 Wayland and XCB, which a desktop usually has.
 
+### Updates
+
+![Version 0.2.0 is installed, with a Restart button](docs/update.png)
+
+The program of a release updates itself: a minute after it starts, then once a day, it looks for a newer release and puts
+it in its own place. The window then offers to restart; otherwise the new version runs the next time you start it. It
+only installs what the release key signed, for your platform and with a higher version, and only after the new program ran
+once on your computer.
+
+`SOLIDPING_DISPLAY_UPDATE=off` turns this off. When the program is in a folder that you cannot write to, the window only
+tells you that there is a new version. A program that you built yourself never updates itself.
+
 ## Sign in
 
 Start it, keep `https://solidping.io` or type the address of your own server, and approve the code in your browser. You
