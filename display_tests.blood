@@ -66,13 +66,13 @@ test "live only while the server is heard" {
 }
 
 test "what the messages of the server ask for" {
-    assert read_message("{\"type\":\"hello\"}") == Ask.Hello
-    assert read_message("{\"type\":\"resync\"}") == Ask.Everything
-    assert read_message("{\"type\":\"update\",\"entity\":\"incidents\"}") == Ask.Incidents
-    assert read_message("{\"type\":\"update\",\"entity\":\"checks\",\"kinds\":[\"status\"]}") == Ask.Checks
-    assert read_message("{\"type\":\"update\",\"entity\":\"checks\",\"kinds\":[\"results\"]}") == Ask.Nothing
-    assert read_message("{\"type\":\"something newer\"}") == Ask.Nothing
-    assert read_message("not json") == Ask.Nothing
+    assert read_message("{\"type\":\"hello\"}") == .Some(Ask.Hello)
+    assert read_message("{\"type\":\"resync\"}") == .Some(Ask.Everything)
+    assert read_message("{\"type\":\"update\",\"entity\":\"incidents\"}") == .Some(Ask.Incidents)
+    assert read_message("{\"type\":\"update\",\"entity\":\"checks\",\"kinds\":[\"status\"]}") == .Some(Ask.Checks)
+    assert read_message("{\"type\":\"update\",\"entity\":\"checks\",\"kinds\":[\"results\"]}") == .Some(Ask.Nothing)
+    assert read_message("{\"type\":\"something newer\"}") == .Some(Ask.Nothing)
+    assert read_message("not json").is_none()
 }
 
 test "server addresses" {

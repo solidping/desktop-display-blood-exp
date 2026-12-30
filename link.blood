@@ -43,21 +43,21 @@ pub fn update(w: std.sync.Shared<std.sync.Mutex<World>>, f: |mut World| -> ()) n
 @derive(Copy, Eq, Show)
 pub enum Ask { Nothing, Hello, Incidents, Checks, Everything }
 
-/// Unknown messages are ignored: a newer server may send more.
-pub fn read_message(text: str) -> Ask {
-    let v = try { std.json.Value.parse(text)? } catch { _ => return .Nothing }
+/// Unknown messages ask for nothing: a newer server may send more. None when the text is not JSON.
+pub fn read_message(text: str) -> Option<Ask> {
+    let v = try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => return .None }
     let kind = text_at(v, "type")
-    if kind == "hello" { return .Hello }
-    if kind == "resync" { return .Everything }
-    if kind != "update" { return .Nothing }
+    if kind == "hello" { return .Some(.Hello) }
+    if kind == "resync" { return .Some(.Everything) }
+    if kind != "update" { return .Some(.Nothing) }
     // The server also says when a check ran without changing anything.
     if v.get_view("kinds") is .Some(kinds) && kinds.len() == 1 {
-        if kinds.at_view(0) is .Some(only) && (only.as_str() ?? "") == "results" { return .Nothing }
+        if kinds.at_view(0) is .Some(only) && (only.as_str() ?? "") == "results" { return .Some(.Nothing) }
     }
     let entity = text_at(v, "entity")
-    if entity == "incidents" { return .Incidents }
-    if entity == "checks" { return .Checks }
-    .Nothing
+    if entity == "incidents" { return .Some(.Incidents) }
+    if entity == "checks" { return .Some(.Checks) }
+    .Some(.Nothing)
 }
 
 @derive(Copy)
@@ -152,11 +152,13 @@ priv fn add(mut due: Due, ask: Ask) {
 
 /// Follows an open websocket until it ends.
 priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut conn: http.WsConn, mut board: Board) -> End
-    needs { http.Client, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    needs { http.Client, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio } {
     try {
         conn.send_text("{\"type\":\"subscribe\",\"entity\":\"incidents\"}", std.sys.Clock.now() + SEND_NS)?
         conn.send_text("{\"type\":\"subscribe\",\"entity\":\"checks\"}", std.sys.Clock.now() + SEND_NS)?
-    } catch { _ => return .Lost }
+    } catch {
+        _ => { std.sys.Stdio.eprintln("The subscription was not sent"); return .Lost }
+    }
     // What changed between the last answer and the subscription.
     let due = Due { incidents: true, checks: true }
     let last_heard = std.sys.Clock.now()
@@ -182,16 +184,20 @@ priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account
                 if e is .Timeout { .. } { continue }
                 return .Lost
             }
-            _ => return .Lost
+            _ => { std.sys.Stdio.eprintln("The websocket broke a rule of the protocol"); return .Lost }
         }
         last_heard = std.sys.Clock.now()
         heard(w, epoch)
         match event {
             .None => return .Lost
             .Some(http.WsEvent.Message(http.WsMessage.Text(text))) => {
-                let ask = read_message(text)
-                if ask == Ask.Hello { set_link(w, epoch, .Live) }
-                add(mut due, ask)
+                match read_message(text) {
+                    .Some(ask) => {
+                        if ask == Ask.Hello { set_link(w, epoch, .Live) }
+                        add(mut due, ask)
+                    }
+                    .None => std.sys.Stdio.eprintln("A message of the server is not JSON")
+                }
             }
             .Some(http.WsEvent.Closed(http.WsClosed.Clean(http.WsClose.Status { code, .. }))) => {
                 if code == CLOSE_NOT_A_MEMBER { return .Refused }
@@ -207,7 +213,7 @@ priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account
 
 /// Opens the websocket and stays on it.
 priv fn live(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut board: Board) -> End
-    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
     let bearer = "Bearer ${a.token}"
     let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 10_000 }
     let conn = try { http.WsConn.connect(websocket_url(a), [("Authorization", bearer)], .None, config)? } catch {
@@ -216,7 +222,7 @@ priv fn live(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, 
             // A server without live updates, or a proxy that does not know websockets.
             return if status == 404 || status == 400 || status == 426 { .Disabled } else { .Lost }
         }
-        _ => return .Lost
+        _ => { std.sys.Stdio.eprintln("The websocket cannot be opened"); return .Lost }
     }
     let end = follow(w, epoch, a, mut conn, mut board)
     if end is .Stopped { conn.close(http.WsClose.normal(), 300) } else { conn.abort() }
@@ -225,7 +231,7 @@ priv fn live(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, 
 
 /// One account, from its sign-in to its sign-out.
 priv fn serve(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, move a: Account)
-    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
     let board = Board {}
     let tries: u64 = 0
     let no_socket_until: u64 = 0
@@ -276,7 +282,7 @@ priv fn serve(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, move a: Acc
 
 /// The task itself: waits for an account, serves it, and starts again until the application quits.
 pub fn link_task(w: std.sync.Shared<std.sync.Mutex<World>>)
-    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
     loop {
         let (quit, epoch, account) = std.sync.Shared.with_mutex<World, (bool, u64, Option<Account>)>(w, |mut s| {
             let ready = !s.account.token.is_empty() && !s.access_lost

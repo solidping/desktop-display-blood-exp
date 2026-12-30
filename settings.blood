@@ -19,13 +19,18 @@ pub fn settings_dir() -> Option<str> needs { std.sys.Env } {
 }
 
 /// A missing or damaged file counts as no account.
-pub fn read_settings() -> Saved needs { std.sys.Env, std.sys.Fs } {
+pub fn read_settings() -> Saved needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let saved = Saved { server: DEFAULT_SERVER, token: "" }
     if settings_dir() is .Some(dir) {
-        let text = try { std.sys.Fs.read_text("$dir/$FILE")? } catch { _ => "" }
-        if !text.is_empty() {
-            saved = try { std.json.decode<Saved>(text)? } catch { _ => saved.clone() }
-        }
+        // The reason is left out of both messages: it could quote the token.
+        try {
+            if std.sys.Fs.exists("$dir/$FILE")? {
+                let text = std.sys.Fs.read_text("$dir/$FILE")?
+                saved = try { std.json.decode<Saved>(text)? } catch {
+                    _ => { std.sys.Stdio.eprintln("$dir/$FILE is damaged: sign in again"); saved.clone() }
+                }
+            }
+        } catch { _ => std.sys.Stdio.eprintln("$dir/$FILE cannot be read") }
     }
     if std.sys.Env.var_non_empty("SOLIDPING_URL") is .Some(url) { saved.server = normalize_server(url) }
     if std.sys.Env.var_non_empty("SOLIDPING_TOKEN") is .Some(token) { saved.token = token.clone() }
@@ -33,12 +38,18 @@ pub fn read_settings() -> Saved needs { std.sys.Env, std.sys.Fs } {
 }
 
 /// Keeps the account. Says why when it cannot.
-pub fn write_settings(dir: str, saved: Saved) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+pub fn write_settings(dir: str, saved: Saved) -> Option<str> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     try {
         if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
         let text = std.json.encode(saved)
         // Mode 0600, through a new file that takes the place of the old one.
         std.os.save_atomic("$dir/$FILE", std.bytes.of_str(text).view_of())?
         .None
-    } catch { _ => .Some("The settings cannot be written in $dir") }
+    } catch {
+        _ => {
+            let why = "The settings cannot be written in $dir"
+            std.sys.Stdio.eprintln(why)
+            .Some(why)
+        }
+    }
 }

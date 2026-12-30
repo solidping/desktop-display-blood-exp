@@ -16,11 +16,13 @@ priv fn dispatch(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.C
 }
 
 /// Shows new incidents outside the window.
-priv fn announce(commands: std.sync.Channel<Command>, alerts: [Alert]) needs { ui.desktop.Host } {
+priv fn announce(commands: std.sync.Channel<Command>, alerts: [Alert]) needs { ui.desktop.Host, std.sys.Stdio } {
     for a in alerts {
         if std.os.target() is .MacOs {
             // Fails outside an application bundle: the window shows the incident anyway.
-            try { ui.desktop.notify(ui.desktop.Notification { title: a.title.clone(), body: a.body.clone() })? } catch { _ => () }
+            try { ui.desktop.notify(ui.desktop.Notification { title: a.title.clone(), body: a.body.clone() })? } catch {
+                _ => std.sys.Stdio.eprintln("The notification was not shown: ${a.title}")
+            }
         } else {
             let _ = commands.try_send(.Notify(a.clone()))
         }
@@ -29,7 +31,7 @@ priv fn announce(commands: std.sync.Channel<Command>, alerts: [Alert]) needs { u
 
 /// The window, until the user closes it.
 priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Channel<Command>, server: str)
-    needs { ui.WindowHost, ui.desktop.Host, WakeSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc } {
+    needs { ui.WindowHost, ui.desktop.Host, WakeSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Stdio } {
     let face = Face {}
     face.server.set(server)
     let drawn: Option<u64> = .None
@@ -71,8 +73,11 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
             let waiting = world.board.unacknowledged()
             if waiting != badge {
                 badge = waiting
-                // Only macOS has one.
-                try { ui.desktop.set_dock_badge(if waiting == 0 { .None } else { .Some("$waiting") })? } catch { _ => () }
+                if std.os.target() is .MacOs {
+                    try { ui.desktop.set_dock_badge(if waiting == 0 { .None } else { .Some("$waiting") })? } catch {
+                        _ => std.sys.Stdio.eprintln("The Dock badge was not set")
+                    }
+                }
             }
             face.world = move world
             r.invalidate(ui.app.MAIN)
@@ -81,7 +86,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
 }
 
 priv fn run(saved: Saved)
-    needs { ui.WindowHost, ui.desktop.Host, WakeSys, http.Client, http.HostLookup, std.tasks.Tasks, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
+    needs { ui.WindowHost, ui.desktop.Host, WakeSys, http.Client, http.HostLookup, std.tasks.Tasks, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
     let w = std.sync.Shared.new_mutex<World>(World {
         account: Account { server: saved.server.clone(), token: saved.token.clone(), org: "" }
     })
@@ -110,7 +115,7 @@ pub fn main() -> u8 {
             provide { http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
                 std.sys.Process.ignore_sigpipe()
                 if std.os.args().contains("--version") {
-                    try { std.sys.Stdio.write_out("SolidPing Display $VERSION\n")? } catch { _ => return 1 }
+                    try { std.sys.Stdio.write_out("SolidPing Display $VERSION\n")? } catch { _ => { std.sys.Stdio.eprintln("The version cannot be printed"); return 1 } }
                     return 0
                 }
                 run(read_settings())
