@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.1](https://github.com/solidping/desktop-display-blood-exp/compare/v0.1.0...v0.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **BLOOD v0.0.28:** the programs are built with the new version of BLOOD and of its interface kit. From now on, each upgrade of BLOOD or wgpu-native makes a release, so programs in use receive it through automatic updates ([#4](https://github.com/solidping/desktop-display-blood-exp/issues/4), [#7](https://github.com/solidping/desktop-display-blood-exp/issues/7)) ([52a1577](https://github.com/solidping/desktop-display-blood-exp/commit/52a15774eee22e12d7cd7de59d745262cda0fe44), [92f7af9](https://github.com/solidping/desktop-display-blood-exp/commit/92f7af981987bcf82d58a301906d0f705df9136a))
+* **Linux programs:** they are published as soon as they are built, without waiting for the macOS one ([#6](https://github.com/solidping/desktop-display-blood-exp/issues/6)) ([79d08eb](https://github.com/solidping/desktop-display-blood-exp/commit/79d08eb6e9b69b074994c5b787c7db55a2ac0047))
+
 ## 0.1.0 (2026-12-30)
 
 

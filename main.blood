@@ -1,7 +1,7 @@
 /// SolidPing Display: the incidents and failing checks of a SolidPing organization, live, in a native window.
 namespace display
 
-pub const VERSION: str = "0.1.0" // x-release-please-version
+pub const VERSION: str = "0.1.1" // x-release-please-version
 
 /// Does what the window asked for. What takes time goes to the action task.
 priv fn dispatch(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Channel<Command>, move c: Command) needs { WakeSys } {
