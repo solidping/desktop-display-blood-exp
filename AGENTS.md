@@ -45,7 +45,7 @@ The BLOOD version of `toolchain.env` exactly: the language still changes at each
 - `toolchain.env` holds the BLOOD and wgpu-native versions, with checksums. Renovate updates them, and the `lock` job of
   `ci.yml` then writes `package.lock` on its branch, `renovate/blood`. A red BLOOD PR needs code changes: read
   `share/migrations/UPGRADE.md` of the new BLOOD, fix the code on that branch, and try the window and a TLS server before the merge.
-- `.github/workflows/build.yml` builds every platform, for CI and for releases.
+- `.github/workflows/build.yml` builds every platform, for CI and for `publish.yml`, which publishes Linux and macOS apart: a macOS runner can take long.
 - Releasing: merge the `chore(release): vX.Y.Z` PR of release-please. Never set the version by hand.
   Every program in use installs that version within a day, so try it on a real desktop first.
 - `UPDATE_KEY` (repository secret, and gopass `github/desktop-display-blood-exp/update-key`) signs the releases. Its public half is in

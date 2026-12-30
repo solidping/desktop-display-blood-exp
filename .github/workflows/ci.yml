@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# macOS runners are few: a newer commit replaces the run of the older one.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   # package.lock names the commit of the BLOOD release: a new version needs a new lock file, which Renovate cannot write.
   lock:
@@ -37,3 +41,6 @@ jobs:
     needs: lock
     if: ${{ !cancelled() && needs.lock.result != 'failure' && needs.lock.outputs.pushed != 'true' }}
     uses: ./.github/workflows/build.yml
+    with:
+      # The release PR only changes the version.
+      platforms: ${{ startsWith(github.ref, 'refs/heads/release-please--') && '["linux-x86_64", "linux-arm64"]' || '["linux-x86_64", "linux-arm64", "macos-arm64"]' }}

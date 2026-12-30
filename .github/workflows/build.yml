@@ -1,4 +1,4 @@
-# Checks, tests and packs the program on every platform. ci.yml and release-please.yml call it.
+# Checks, tests and packs the program on every platform. ci.yml and publish.yml call it.
 name: Build
 on:
   workflow_call:
@@ -11,6 +11,10 @@ on:
         description: Whether the programs update themselves
         type: boolean
         default: false
+      platforms:
+        description: JSON list of what to build
+        type: string
+        default: '["linux-x86_64", "linux-arm64", "macos-arm64"]'
 permissions:
   contents: read
 jobs:
@@ -18,12 +22,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { platform: linux-x86_64, runner: ubuntu-24.04 }
-          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
-          - { platform: macos-arm64, runner: macos-26 }
+        platform: ${{ fromJSON(inputs.platforms) }}
     name: ${{ matrix.platform }}
-    runs-on: ${{ matrix.runner }}
+    # Ubuntu 24.04 on purpose: a newer one would ask the user's computer for a newer glibc.
+    runs-on: ${{ matrix.platform == 'linux-x86_64' && 'ubuntu-24.04' || matrix.platform == 'linux-arm64' && 'ubuntu-24.04-arm' || 'macos-26' }}
     steps:
       - uses: actions/checkout@v7
         with:
