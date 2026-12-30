@@ -3,12 +3,13 @@ namespace display
 
 @derive(Eq)
 pub enum Command {
-    /// Another account, or none. The main loop does this one and the next five itself.
+    /// Another account, or none. The main loop does this one and the next six itself.
     Switch(Account)
     CancelSignIn
     Restart
     Quit
     SetFrequency(u64)
+    ShowHeard(bool)
     UpdateNow
     Acknowledge { account: Account, uid: str, on: bool }
     SignIn { server: str }
@@ -108,7 +109,7 @@ pub fn action_task(w: std.sync.Shared<std.sync.Mutex<World>>, queue: std.sync.Ch
             }
             .SignIn { server } => sign_in_with_browser(w, server)
             .Open(url) => open_link(url)
-            .Switch(_) | .CancelSignIn | .Restart | .Quit | .SetFrequency(_) | .UpdateNow => ()
+            .Switch(_) | .CancelSignIn | .Restart | .Quit | .SetFrequency(_) | .ShowHeard(_) | .UpdateNow => ()
             .Notify(a) => run_program(["notify-send", "--app-name=SolidPing", "--urgency=critical", "--", a.title, a.body])
         }
     }
@@ -125,6 +126,7 @@ pub fn on_message(mut f: Face, move msg: Msg) {
         .CloseWindow => if f.has_tray { f.visible = false } else { f.out.push(.Quit) }
         .Restart => f.out.push(.Restart)
         .SetFrequency(every_h) => f.out.push(.SetFrequency(every_h))
+        .ShowHeard(on) => f.out.push(.ShowHeard(on))
         .UpdateNow => f.out.push(.UpdateNow)
         .OpenReleases => f.out.push(.Open(RELEASES))
         .OpenDashboard => f.out.push(.Open("${a.server}/d/orgs/${a.org}"))

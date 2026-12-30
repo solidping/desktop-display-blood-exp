@@ -36,6 +36,8 @@ pub struct World {
     pub link: Link = Link.Down
     /// Wall clock, in seconds, of the last word from the server.
     pub heard: i64 = 0
+    /// Show the seconds since then.
+    pub show_heard: bool = true
     pub loaded: bool = false
     pub board: Board = Board {}
     pub problem: str = ""
@@ -71,6 +73,16 @@ pub fn freshness(link: Link, loaded: bool, heard: i64, now: i64) -> Freshness {
         .Live => .Live
         .Polling => .Polling
         .Down => .Reconnecting
+    }
+}
+
+/// The seconds since the last word from the server, as the window counts them. Empty when it does not: hidden by the
+/// user, or so old that a banner says it. A number that goes back to 0 proves that the server is there.
+pub fn heard_text(w: World, now: i64) -> str {
+    if !w.show_heard { return "" }
+    match freshness(w.link, w.loaded, w.heard, now) {
+        .Live | .Polling | .Reconnecting => if now > w.heard { "${now - w.heard} s" } else { "0 s" }
+        .Connecting | .Stale | .Lost => ""
     }
 }
 
@@ -136,7 +148,7 @@ pub fn read_resume(args: [str]) -> Option<Resume> {
         if args[n] != "--resume" || n + 1 == args.len() { continue }
         let r = try { std.json.decode<Resume>(args[n + 1])? } catch { std.json.Bad { .. } => return .None }
         // Never a window too small to use, or as large as a mistake.
-        if !(r.width >= 320.0 && r.width <= 16_000.0 && r.height >= 240.0 && r.height <= 16_000.0) { r.width = 760.0; r.height = 640.0 }
+        if !(r.width >= 320.0 && r.width <= 16_000.0 && r.height >= 240.0 && r.height <= 16_000.0) { r.width = 760.0; r.height = 740.0 }
         return .Some(move r)
     }
     .None

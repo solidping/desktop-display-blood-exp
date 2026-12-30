@@ -234,7 +234,7 @@ test "a restart hands over the window and the incidents already seen" {
     assert read_resume(["solidping-display", "--resume"]).is_none()
     assert read_resume(["solidping-display", "--resume", "{}"]).is_none()
     state.width = 1.0
-    assert read_resume(["x", "--resume", std.json.encode(state)]) is .Some(r) && r.width == 760.0 && r.height == 640.0
+    assert read_resume(["x", "--resume", std.json.encode(state)]) is .Some(r) && r.width == 760.0 && r.height == 740.0
     // An incident that opened meanwhile alerts, those already seen do not.
     let w = World {}
     w.seen = 7
@@ -245,5 +245,19 @@ test "a restart hands over the window and the incidents already seen" {
 
 test "a settings file from before the updates had a frequency" {
     let old = try { std.json.decode<Saved>("{\"server\":\"https://acme.com\",\"token\":\"t\"}")? } catch { std.json.Bad { .. } => Saved { server: "", token: "" } }
-    assert old == Saved { server: "https://acme.com", token: "t", update_every_h: 24 }
+    assert old == Saved { server: "https://acme.com", token: "t", update_every_h: 24, show_heard: true }
+}
+
+test "the last contact counts while the server is heard" {
+    let w = World { loaded: true, link: .Live, heard: 1000 }
+    assert heard_text(w, 1000) == "0 s"
+    assert heard_text(w, 1012) == "12 s"
+    // The clock of the computer went back.
+    assert heard_text(w, 990) == "0 s"
+    assert heard_text(w, 1000 + RECONNECTING_S) == ""
+    w.link = .Down
+    assert heard_text(w, 1045) == "45 s"
+    w.show_heard = false
+    assert heard_text(w, 1012) == ""
+    assert heard_text(World {}, 5) == ""
 }
