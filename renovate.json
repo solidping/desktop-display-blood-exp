@@ -16,17 +16,19 @@
       "platformAutomerge": false
     },
     {
-      "description": "BLOOD breaks its own language and libraries at each release, and CI does not open a window or a TLS connection: try it, then merge by hand. The group name makes the branch renovate/blood, which the lock job of ci.yml looks for.",
+      "description": "BLOOD breaks its own language and libraries at each release, and CI does not open a window or a TLS connection: try it, then merge by hand. The group name makes the branch renovate/blood, which the lock job of ci.yml looks for. It is part of the programs, hence `fix`: release-please makes no release for a `chore`.",
       "matchDepNames": ["blood"],
       "groupName": "blood",
+      "semanticCommitType": "fix",
       "separateMajorMinor": false,
       "automerge": false
     },
     {
-      "description": "BLOOD's native UI needs wgpu-native v29: move this limit when its README names another version.",
+      "description": "BLOOD's native UI needs wgpu-native v29: move this limit when its README names another version. `fix` for the same reason as BLOOD.",
       "matchDepNames": ["wgpu-native"],
       "versioning": "loose",
       "allowedVersions": "/^v29\\./",
+      "semanticCommitType": "fix",
       "automerge": false
     }
   ],
