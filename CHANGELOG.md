@@ -5,7 +5,8 @@
 
 ### Features
 
-* count the seconds since the server was last heard ([#11](https://github.com/solidping/desktop-display-blood-exp/issues/11)) ([569239f](https://github.com/solidping/desktop-display-blood-exp/commit/569239f5fb6a839f07d4d52142e48705d850c3b6))
+* **Last contact:** the top bar counts the seconds since the server last sent something. The number goes back to 0 at least every 30 seconds while the server is there, and gives way to "Not live" after 60 seconds of silence. It is on by default, and Settings can hide it ([#11](https://github.com/solidping/desktop-display-blood-exp/issues/11)) ([569239f](https://github.com/solidping/desktop-display-blood-exp/commit/569239f5fb6a839f07d4d52142e48705d850c3b6))
+* **Taller window:** it opens at 760 x 740 instead of 760 x 640, so that Settings fits without scrolling ([#11](https://github.com/solidping/desktop-display-blood-exp/issues/11)) ([569239f](https://github.com/solidping/desktop-display-blood-exp/commit/569239f5fb6a839f07d4d52142e48705d850c3b6))
 
 ## [0.2.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.1.1...v0.2.0) (2026-12-30)
 
