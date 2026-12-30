@@ -20,6 +20,8 @@ pub enum Msg {
     SignOut
     OpenSettings
     CloseSettings
+    SetFrequency(u64)
+    UpdateNow
 }
 
 /// What the window draws, copied from the shared state when that one changed.
@@ -222,6 +224,7 @@ priv fn board(f: Face, mut v: ui.View<Msg>) {
             tiles(f, mut v)
             incidents(f, mut v)
             checks(f, mut v)
+            put(mut v, "version", "Version $VERSION", 12.0, ui.FACE_REGULAR, MUTED)
         }
     }
 }
@@ -371,48 +374,112 @@ priv fn row(mut v: ui.View<Msg>, n: u64, t: Tone, name: str, below: str, strong:
 }
 
 priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
-    let w = f.world
     let page = v.style(ui.Style { pad: ui.Insets.all(32.0) })
-    v.col("sign", ui.Box { h: .Fill, align: .Center, justify: .Center, style: page }) { mut v =>
-        v.col("card", ui.Box { gap: 16.0, max_w: 420.0 }) { mut v =>
-            put(mut v, "title", if f.settings { "Settings" } else { "SolidPing Display" }, 26.0, ui.FACE_BOLD, FG)
-            v.describe_heading()
-            if f.settings {
-                put(mut v, "now", "Now on ${w.account.server}. This stays until you sign in elsewhere.", 13.0, ui.FACE_REGULAR, MUTED)
-            } else if w.access_lost {
-                banner(mut v, "lost", "Signed out by the server", "The token was revoked or expired: sign in again",
-                    status_tone(.Warning))
+    if f.settings {
+        v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
+            v.col("page", ui.Box { gap: 28.0, align: .Center, style: page }) { mut v =>
+                account(f, mut v)
+                updates(f, mut v)
             }
-            match w.sign_in {
-                .Waiting { code, url } => {
-                    put(mut v, "how", "Approve this display in your browser. The page must show the same code:", 14.0,
-                        ui.FACE_REGULAR, MUTED)
-                    put(mut v, "code", code, 34.0, ui.FACE_MONO, FG)
-                    put(mut v, "url", url, 12.0, ui.FACE_REGULAR, MUTED)
-                    button(mut v, "open", "Open the browser", .Primary, true, false, .Open(url.clone()))
-                    button(mut v, "cancel", "Cancel", .Ghost, true, false, .CancelSignIn)
-                }
-                _ => {
-                    put(mut v, "l1", "Server", 13.0, ui.FACE_MEDIUM, MUTED)
-                    ui.kit.field(mut v, "server", "Server", f.server, .Dark) { move c => Msg.ServerEdited(move c) }
-                    if f.with_token {
-                        put(mut v, "l2", "API token", 13.0, ui.FACE_MEDIUM, MUTED)
-                        ui.kit.field(mut v, "token", "API token", f.token, .Dark) { move c => Msg.TokenEdited(move c) }
-                    }
-                    if w.sign_in is .Failed(why) { put(mut v, "why", why, 13.0, ui.FACE_MEDIUM, DOWN) }
-                    let starting = w.sign_in is .Starting
-                    let label = if starting { "Connecting" } else if f.with_token { "Use this token" } else { "Sign in with the browser" }
-                    button(mut v, "go", label, .Primary, true, starting,
-                        if f.with_token { .UseToken } else { .SignIn })
-                    button(mut v, "other", if f.with_token { "Sign in with the browser instead" } else { "Use an API token instead" },
-                        .Ghost, true, false, .ToggleToken)
-                }
+        }
+        return
+    }
+    v.col("sign", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center, style: page }) { mut v =>
+        account(f, mut v)
+        v.col("version", ui.Box { max_w: 420.0 }) { mut v =>
+            put(mut v, "v", "Version $VERSION", 12.0, ui.FACE_REGULAR, MUTED)
+        }
+    }
+}
+
+/// The version that runs, how often to look for a new one, and how the last look went.
+priv fn updates(f: Face, mut v: ui.View<Msg>) {
+    let w = f.world
+    v.col("updates", ui.Box { gap: 12.0, max_w: 420.0 }) { mut v =>
+        put(mut v, "title", "Updates", 18.0, ui.FACE_SEMIBOLD, FG)
+        v.describe_heading()
+        put(mut v, "version", "Version $VERSION", 13.0, ui.FACE_MEDIUM, FG)
+        if !w.no_updates.is_empty() {
+            put(mut v, "none", w.no_updates, 13.0, ui.FACE_REGULAR, MUTED)
+            return
+        }
+        put(mut v, "often", "Look for a new version", 13.0, ui.FACE_MEDIUM, MUTED)
+        v.row("frequency", ui.Box { gap: 4.0 }) { mut v =>
+            for n in 0..FREQUENCIES.len() {
+                let h = FREQUENCIES[n]
+                let label = if h == 0 { "Manual" } else { "$h h" }
+                button(mut v, "f$h", label, if h == w.update_every_h { .Primary } else { .Secondary }, false, false, .SetFrequency(h))
             }
-            if f.settings {
-                v.row("end", ui.Box { gap: 10.0 }) { mut v =>
-                    button(mut v, "back", "Back", .Secondary, true, false, .CloseSettings)
-                    button(mut v, "out", "Sign out", .Secondary, true, false, .SignOut)
+        }
+        let how = if w.update_every_h == 0 { "Only when you press Update now." } else {
+            "Every ${plural(w.update_every_h, "hour", "hours")}. The new version starts by itself, while nobody uses the computer or this window is closed."
+        }
+        put(mut v, "how", how, 13.0, ui.FACE_REGULAR, MUTED)
+        let (said, color) = match w.search {
+            .NotYet => ("", MUTED)
+            .Looking => ("Looking for a new version…", MUTED)
+            .Latest => ("This is the latest version.", OK)
+            .NoAnswer => ("No answer from the update site.", WARN)
+            .Refused(version) => ("Version $version could not be installed.", WARN)
+        }
+        match w.update {
+            .Installed(version) => {
+                put(mut v, "said", "Version $version is installed.", 13.0, ui.FACE_MEDIUM, OK)
+                button(mut v, "restart", "Restart", .Primary, true, false, .Restart)
+            }
+            .Available(version) => {
+                put(mut v, "said", "Version $version is available, but this program cannot replace itself.", 13.0, ui.FACE_MEDIUM, WARN)
+                button(mut v, "download", "Download", .Primary, true, false, .OpenReleases)
+            }
+            .None => {
+                if !said.is_empty() { put(mut v, "said", said, 13.0, ui.FACE_MEDIUM, color) }
+                button(mut v, "now", "Update now", .Secondary, true, w.search is .Looking || w.update_asked, .UpdateNow)
+            }
+        }
+    }
+}
+
+/// The server and the sign-in.
+priv fn account(f: Face, mut v: ui.View<Msg>) {
+    let w = f.world
+    v.col("card", ui.Box { gap: 16.0, max_w: 420.0 }) { mut v =>
+        put(mut v, "title", if f.settings { "Settings" } else { "SolidPing Display" }, 26.0, ui.FACE_BOLD, FG)
+        v.describe_heading()
+        if f.settings {
+            put(mut v, "now", "Now on ${w.account.server}. This stays until you sign in elsewhere.", 13.0, ui.FACE_REGULAR, MUTED)
+        } else if w.access_lost {
+            banner(mut v, "lost", "Signed out by the server", "The token was revoked or expired: sign in again",
+                status_tone(.Warning))
+        }
+        match w.sign_in {
+            .Waiting { code, url } => {
+                put(mut v, "how", "Approve this display in your browser. The page must show the same code:", 14.0,
+                    ui.FACE_REGULAR, MUTED)
+                put(mut v, "code", code, 34.0, ui.FACE_MONO, FG)
+                put(mut v, "url", url, 12.0, ui.FACE_REGULAR, MUTED)
+                button(mut v, "open", "Open the browser", .Primary, true, false, .Open(url.clone()))
+                button(mut v, "cancel", "Cancel", .Ghost, true, false, .CancelSignIn)
+            }
+            _ => {
+                put(mut v, "l1", "Server", 13.0, ui.FACE_MEDIUM, MUTED)
+                ui.kit.field(mut v, "server", "Server", f.server, .Dark) { move c => Msg.ServerEdited(move c) }
+                if f.with_token {
+                    put(mut v, "l2", "API token", 13.0, ui.FACE_MEDIUM, MUTED)
+                    ui.kit.field(mut v, "token", "API token", f.token, .Dark) { move c => Msg.TokenEdited(move c) }
                 }
+                if w.sign_in is .Failed(why) { put(mut v, "why", why, 13.0, ui.FACE_MEDIUM, DOWN) }
+                let starting = w.sign_in is .Starting
+                let label = if starting { "Connecting" } else if f.with_token { "Use this token" } else { "Sign in with the browser" }
+                button(mut v, "go", label, .Primary, true, starting,
+                    if f.with_token { .UseToken } else { .SignIn })
+                button(mut v, "other", if f.with_token { "Sign in with the browser instead" } else { "Use an API token instead" },
+                    .Ghost, true, false, .ToggleToken)
+            }
+        }
+        if f.settings {
+            v.row("end", ui.Box { gap: 10.0 }) { mut v =>
+                button(mut v, "back", "Back", .Secondary, true, false, .CloseSettings)
+                button(mut v, "out", "Sign out", .Secondary, true, false, .SignOut)
             }
         }
     }

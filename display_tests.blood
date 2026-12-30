@@ -206,3 +206,44 @@ test "the settings change the server, and leaving them keeps the account" {
     on_message(mut f, .CloseSettings)
     assert f.out.len() == 1 && f.out[0] == Command.CancelSignIn
 }
+
+test "the new version starts when nobody is there, or at once for who asked" {
+    let w = World {}
+    assert !may_restart(w, true, 700_000)
+    w.update = .Installed("1.2.3")
+    assert may_restart(w, true, 0)
+    assert may_restart(w, false, 600_000)
+    assert !may_restart(w, false, 599_999)
+    // A system that does not say it counts as somebody there.
+    assert !may_restart(w, false, 0)
+    w.sign_in = .Waiting { code: "ABCD", url: "https://acme.com" }
+    assert !may_restart(w, true, 700_000)
+    w.sign_in = .Idle
+    w.update_every_h = 0
+    assert !may_restart(w, true, 700_000)
+    w.update_asked = true
+    assert may_restart(w, false, 0)
+    w.update = .Available("1.2.3")
+    assert !may_restart(w, true, 700_000)
+}
+
+test "a restart hands over the window and the incidents already seen" {
+    let state = Resume { visible: false, width: 900.0, height: 700.0, server: "https://acme.com", seen: 7, known: [3, 7] }
+    assert read_resume(["solidping-display", "--resume", std.json.encode(state)]) == .Some(state.clone())
+    assert read_resume(["solidping-display"]).is_none()
+    assert read_resume(["solidping-display", "--resume"]).is_none()
+    assert read_resume(["solidping-display", "--resume", "{}"]).is_none()
+    state.width = 1.0
+    assert read_resume(["x", "--resume", std.json.encode(state)]) is .Some(r) && r.width == 760.0 && r.height == 640.0
+    // An incident that opened meanwhile alerts, those already seen do not.
+    let w = World {}
+    w.seen = 7
+    w.known = [3, 7]
+    w.keep(with_incidents([incident(8, 0), incident(7, 0), incident(3, 0)]))
+    assert w.alerts.len() == 1
+}
+
+test "a settings file from before the updates had a frequency" {
+    let old = try { std.json.decode<Saved>("{\"server\":\"https://acme.com\",\"token\":\"t\"}")? } catch { std.json.Bad { .. } => Saved { server: "", token: "" } }
+    assert old == Saved { server: "https://acme.com", token: "t", update_every_h: 24 }
+}

@@ -25,3 +25,5 @@ uint32_t solidping_tray_poll(uint64_t host);
 void solidping_tray_hidden(void);
 // Whether macOS refuses the notifications of this application, wherever the user would allow them. Always 0 on Linux.
 uint32_t solidping_tray_muted(void);
+// How long nobody has touched the keyboard or the mouse of this computer. 0 when the system does not say.
+uint64_t solidping_tray_unused_ms(void);
