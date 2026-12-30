@@ -5,7 +5,10 @@
 
 ### Features
 
-* show the version, choose how often to update, and restart by itself ([#9](https://github.com/solidping/desktop-display-blood-exp/issues/9)) ([5c84a38](https://github.com/solidping/desktop-display-blood-exp/commit/5c84a38fee8967d86a3dbd9e7264089da26a1cde))
+* **Restart by itself:** after an update, the program restarts on the new version at once when its window is closed, otherwise after 10 minutes without anybody at the computer. The window keeps its size, and an incident that opens during the restart still notifies. On Linux desktops other than GNOME, and KDE on X11, an open window keeps the Restart button instead ([#9](https://github.com/solidping/desktop-display-blood-exp/issues/9)) ([5c84a38](https://github.com/solidping/desktop-display-blood-exp/commit/5c84a38fee8967d86a3dbd9e7264089da26a1cde))
+* **Update frequency:** choose in Settings between manual updates and every 1, 6, 12, 24 (default), 48 or 96 hours. "Update now" looks for a new version at once, says how it went, and restarts on it ([#9](https://github.com/solidping/desktop-display-blood-exp/issues/9)) ([5c84a38](https://github.com/solidping/desktop-display-blood-exp/commit/5c84a38fee8967d86a3dbd9e7264089da26a1cde))
+* **Version:** it is shown in Settings, under the board and on the sign-in screen ([#9](https://github.com/solidping/desktop-display-blood-exp/issues/9)) ([5c84a38](https://github.com/solidping/desktop-display-blood-exp/commit/5c84a38fee8967d86a3dbd9e7264089da26a1cde))
+* **Safer updates:** a new version is installed only after it has reached the update site itself, so that it can be replaced in turn ([#9](https://github.com/solidping/desktop-display-blood-exp/issues/9)) ([5c84a38](https://github.com/solidping/desktop-display-blood-exp/commit/5c84a38fee8967d86a3dbd9e7264089da26a1cde))
 
 ## [0.1.1](https://github.com/solidping/desktop-display-blood-exp/compare/v0.1.0...v0.1.1) (2026-12-30)
 
