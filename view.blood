@@ -21,6 +21,7 @@ pub enum Msg {
     OpenSettings
     CloseSettings
     SetFrequency(u64)
+    ShowHeard(bool)
     UpdateNow
 }
 
@@ -173,6 +174,13 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
         v.rect("dot", ui.Box { style: dot, ..ui.Box.fixed(9.0, 9.0) })
         put(mut v, "fresh", word, 13.0, ui.FACE_SEMIBOLD, color)
         put_line(mut v, "org", w.org_name, 13.0, ui.FACE_MEDIUM, FG)
+        let heard = heard_text(w, f.now)
+        if !heard.is_empty() {
+            // As wide for one digit as for two: nothing beside it moves.
+            let s = v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Right) })
+            v.text_box("heard", heard, .Fixed { pt: 40.0 }, .Hug, s)
+            v.describe_label("Last data received $heard ago")
+        }
         button(mut v, "dashboard", "Dashboard", .Ghost, false, false, .OpenDashboard)
         button(mut v, "settings", "Settings", .Ghost, false, false, .OpenSettings)
     }
@@ -379,6 +387,7 @@ priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
         v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
             v.col("page", ui.Box { gap: 28.0, align: .Center, style: page }) { mut v =>
                 account(f, mut v)
+                contact(f, mut v)
                 updates(f, mut v)
             }
         }
@@ -389,6 +398,19 @@ priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
         v.col("version", ui.Box { max_w: 420.0 }) { mut v =>
             put(mut v, "v", "Version $VERSION", 12.0, ui.FACE_REGULAR, MUTED)
         }
+    }
+}
+
+/// Whether the top bar counts the seconds since the last word from the server.
+priv fn contact(f: Face, mut v: ui.View<Msg>) {
+    let on = f.world.show_heard
+    v.col("contact", ui.Box { gap: 4.0, max_w: 420.0 }) { mut v =>
+        v.row("choice", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+            put_line(mut v, "label", "Show last contact", 13.0, ui.FACE_MEDIUM, FG)
+            button(mut v, "off", "Off", if on { .Secondary } else { .Primary }, false, false, .ShowHeard(false))
+            button(mut v, "on", "On", if on { .Primary } else { .Secondary }, false, false, .ShowHeard(true))
+        }
+        put(mut v, "what", "The seconds since the server last sent something, in the top bar.", 13.0, ui.FACE_REGULAR, MUTED)
     }
 }
 

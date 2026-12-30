@@ -22,6 +22,8 @@ window for macOS and Linux. No browser and no Electron: one 3 MB program.
 - Notifies you of a new incident, also with the window closed. The Dock icon on macOS has the same count.
 - Opens an incident or a check in the dashboard when you click it.
 - Never shows old news as live: "Reconnecting", then "Not live" after 1 minute and "Server not reached" after 3.
+- Counts the seconds since the server last sent something, in the top bar. The number goes back to 0 at least every 25
+  seconds (30 without live updates): it proves that the server is there. Settings hides it.
 
 ## Install
 
