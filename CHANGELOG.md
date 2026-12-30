@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.2.0...v0.3.0) (2026-12-30)
+
+
+### Features
+
+* count the seconds since the server was last heard ([#11](https://github.com/solidping/desktop-display-blood-exp/issues/11)) ([569239f](https://github.com/solidping/desktop-display-blood-exp/commit/569239f5fb6a839f07d4d52142e48705d850c3b6))
+
 ## [0.2.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.1.1...v0.2.0) (2026-12-30)
 
 

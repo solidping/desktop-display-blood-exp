@@ -1,7 +1,7 @@
 /// SolidPing Display: the incidents and failing checks of a SolidPing organization, live, in a native window.
 namespace display
 
-pub const VERSION: str = "0.2.0" // x-release-please-version
+pub const VERSION: str = "0.3.0" // x-release-please-version
 
 /// How long the icon of the tray may take to appear.
 const ICON_NS: u64 = 10_000_000_000
