@@ -138,8 +138,11 @@ priv fn button(mut v: ui.View<Msg>, key: str, label: str, look: Look, large: boo
 pub fn draw(f: Face, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(BG)) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        if f.settings || f.world.account.token.is_empty() || f.world.access_lost {
+        if f.world.account.token.is_empty() || f.world.access_lost {
             sign_in(f, mut v)
+        } else if f.settings {
+            top_bar(f, mut v)
+            settings(f, mut v)
         } else {
             top_bar(f, mut v)
             update_bar(f, mut v)
@@ -182,7 +185,12 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
             v.describe_label("Last data received $heard ago")
         }
         button(mut v, "dashboard", "Dashboard", .Ghost, false, false, .OpenDashboard)
-        button(mut v, "settings", "Settings", .Ghost, false, false, .OpenSettings)
+        // The way back is where the way in was, and as wide: nothing moves in the bar.
+        v.col("way", ui.Box { w: .Hug, min_w: 76.0, align: .Center }) { mut v =>
+            if f.settings { button(mut v, "back", "Back", .Secondary, false, false, .CloseSettings) } else {
+                button(mut v, "settings", "Settings", .Ghost, false, false, .OpenSettings)
+            }
+        }
     }
     let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
     v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
@@ -381,18 +389,21 @@ priv fn row(mut v: ui.View<Msg>, n: u64, t: Tone, name: str, below: str, strong:
     }
 }
 
+/// Under the top bar, which has the way back.
+priv fn settings(f: Face, mut v: ui.View<Msg>) {
+    let page = v.style(ui.Style { pad: ui.Insets.xy(32.0, 24.0) })
+    // Not the key of the board: each one keeps its own place.
+    v.scroll("settings-scroll", ui.Box { h: .Fill }) { mut v =>
+        v.col("page", ui.Box { gap: 28.0, align: .Center, style: page }) { mut v =>
+            account(f, mut v)
+            contact(f, mut v)
+            updates(f, mut v)
+        }
+    }
+}
+
 priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
     let page = v.style(ui.Style { pad: ui.Insets.all(32.0) })
-    if f.settings {
-        v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-            v.col("page", ui.Box { gap: 28.0, align: .Center, style: page }) { mut v =>
-                account(f, mut v)
-                contact(f, mut v)
-                updates(f, mut v)
-            }
-        }
-        return
-    }
     v.col("sign", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center, style: page }) { mut v =>
         account(f, mut v)
         v.col("version", ui.Box { max_w: 420.0 }) { mut v =>
@@ -468,7 +479,10 @@ priv fn account(f: Face, mut v: ui.View<Msg>) {
         put(mut v, "title", if f.settings { "Settings" } else { "SolidPing Display" }, 26.0, ui.FACE_BOLD, FG)
         v.describe_heading()
         if f.settings {
-            put(mut v, "now", "Now on ${w.account.server}. This stays until you sign in elsewhere.", 13.0, ui.FACE_REGULAR, MUTED)
+            v.row("now", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                put_line(mut v, "where", "Signed in to ${w.account.server}", 13.0, ui.FACE_REGULAR, MUTED)
+                button(mut v, "out", "Sign out", .Secondary, false, false, .SignOut)
+            }
         } else if w.access_lost {
             banner(mut v, "lost", "Signed out by the server", "The token was revoked or expired: sign in again",
                 status_tone(.Warning))
@@ -496,12 +510,6 @@ priv fn account(f: Face, mut v: ui.View<Msg>) {
                     if f.with_token { .UseToken } else { .SignIn })
                 button(mut v, "other", if f.with_token { "Sign in with the browser instead" } else { "Use an API token instead" },
                     .Ghost, true, false, .ToggleToken)
-            }
-        }
-        if f.settings {
-            v.row("end", ui.Box { gap: 10.0 }) { mut v =>
-                button(mut v, "back", "Back", .Secondary, true, false, .CloseSettings)
-                button(mut v, "out", "Sign out", .Secondary, true, false, .SignOut)
             }
         }
     }
