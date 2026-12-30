@@ -163,7 +163,9 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
         .Stale => "Not live"
         .Lost => "Server not reached"
     }
-    let bar = v.style(ui.Style { pad: ui.Insets.xy(20.0, 12.0) })
+    // macOS draws the buttons of the window over its content.
+    let left: f32 = if std.os.target() is .MacOs { 84.0 } else { 20.0 }
+    let bar = v.style(ui.Style { pad: ui.Insets { left, ..ui.Insets.xy(20.0, 12.0) } })
     let dot = v.style(ui.Style { bg: .Some(rgb(color)), corners: .Circle })
     v.row("top", ui.Box { gap: 8.0, align: .Center, style: bar }) { mut v =>
         v.rect("dot", ui.Box { style: dot, ..ui.Box.fixed(9.0, 9.0) })

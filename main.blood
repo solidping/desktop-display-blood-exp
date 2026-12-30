@@ -89,12 +89,12 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
             if !shown { TraySys.hidden() }
             r.invalidate(ui.app.MAIN)
         }
-        let news: Option<World> = std.sync.Shared.with_mutex<World, Option<World>>(w, |mut s| {
+        let (news, heard) = std.sync.Shared.with_mutex<World, (Option<World>, i64)>(w, |mut s| {
             s.window = window
-            if drawn is .Some(v) && v == s.version { return .None }
+            if drawn is .Some(v) && v == s.version { return (.None, s.heard) }
             let copy = s.clone()
             s.alerts = []
-            .Some(move copy)
+            (.Some(move copy), s.heard)
         })
         if move news is .Some(world) {
             drawn = .Some(world.version)
@@ -122,6 +122,8 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
             face.world = move world
             r.invalidate(ui.app.MAIN)
         }
+        // Without a new version: a server that has nothing new to say is still there.
+        face.world.heard = heard
         let now = glance(face.world, face.now)
         if told != .Some(now.clone()) {
             TraySys.show(now.0, now.1.to_u32(), std.bytes.of_str(now.2).view_of())
@@ -155,6 +157,22 @@ priv fn run(saved: Saved, program: str) -> bool
     restart
 }
 
+/// Starts the new version in place of this one.
+priv fn start_again(program: str) needs { std.sys.Process, std.sys.ProcSys, std.sys.Env } fails { std.sys.IoError, std.os.Errno } {
+    if !(std.os.target() is .MacOs) { std.sys.exec_replace(program, [program.clone()], std.sys.Env.snapshot())? }
+    // The menu bar of macOS refuses an icon to a process that became another program: it needs a new process.
+    let child = std.sys.spawn_io(std.sys.command(program), std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: true, reset_sigpipe: true, detached: true
+    })?
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_) => ()
+        .Err(std.sys.IoDetachError { child: left, error }) => {
+            std.sys.IoChild.abort(move left)
+            fail error
+        }
+    }
+}
+
 pub fn main() -> u8 {
     provide {
         std.sys.SystemEnv, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.sys.ProcSys
@@ -172,7 +190,7 @@ pub fn main() -> u8 {
                 // Now: Linux names a program that was replaced differently.
                 let program = try { std.sys.Process.self_path()? } catch { _ => { std.sys.Stdio.eprintln("No updates: the program cannot find itself"); "" } }
                 if run(read_settings(), program) {
-                    try { std.sys.exec_replace(program, [program.clone()], std.sys.Env.snapshot())? } catch {
+                    try { start_again(program)? } catch {
                         _ => { std.sys.Stdio.eprintln("The new version did not start"); return 1 }
                     }
                 }
