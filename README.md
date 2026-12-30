@@ -66,7 +66,7 @@ The token field shows the token as you type it: BLOOD's interface kit has no mas
 
 ## Build
 
-You need [BLOOD](https://blood-lang.org) v0.0.27.
+You need [BLOOD](https://blood-lang.org) v0.0.28.
 
 On macOS, with Xcode Command Line Tools 16.3 or newer:
 
