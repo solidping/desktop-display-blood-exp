@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/solidping/desktop-display-blood-exp/compare/v0.1.0...v0.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* make a release when BLOOD or wgpu-native is upgraded ([#7](https://github.com/solidping/desktop-display-blood-exp/issues/7)) ([92f7af9](https://github.com/solidping/desktop-display-blood-exp/commit/92f7af981987bcf82d58a301906d0f705df9136a))
+
 ## 0.1.0 (2026-12-30)
 
 
