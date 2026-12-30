@@ -143,6 +143,16 @@ pub fn on_message(mut f: Face, move msg: Msg) {
             }
         }
         .CancelSignIn => f.out.push(.CancelSignIn)
+        .OpenSettings => {
+            f.server.set(a.server)
+            f.with_token = false
+            f.settings = true
+        }
+        .CloseSettings => {
+            f.settings = false
+            f.token = ui.TextField {}
+            if !(f.world.sign_in is .Idle) { f.out.push(.CancelSignIn) }
+        }
         .SignOut => f.out.push(.Switch(Account { server: a.server, token: "", org: "" }))
     }
 }

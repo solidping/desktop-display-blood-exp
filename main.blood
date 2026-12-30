@@ -115,6 +115,10 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
                     }
                 }
             }
+            // Signed in elsewhere, signed out, or refused by the server: the settings did their work.
+            if world.access_lost || world.account.server != face.world.account.server || world.account.token != face.world.account.token {
+                face.settings = false
+            }
             face.world = move world
             r.invalidate(ui.app.MAIN)
         }

@@ -18,6 +18,8 @@ pub enum Msg {
     UseToken
     CancelSignIn
     SignOut
+    OpenSettings
+    CloseSettings
 }
 
 /// What the window draws, copied from the shared state when that one changed.
@@ -27,6 +29,8 @@ pub struct Face {
     pub server: ui.TextField = ui.TextField {}
     pub token: ui.TextField = ui.TextField {}
     pub with_token: bool = false
+    /// The sign-in form over a display that is already signed in, to change the server.
+    pub settings: bool = false
     /// Closed means hidden while the tray has an icon to open it again.
     pub visible: bool = true
     pub has_tray: bool = false
@@ -131,7 +135,7 @@ priv fn button(mut v: ui.View<Msg>, key: str, label: str, look: Look, large: boo
 pub fn draw(f: Face, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(BG)) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        if f.world.account.token.is_empty() || f.world.access_lost {
+        if f.settings || f.world.account.token.is_empty() || f.world.access_lost {
             sign_in(f, mut v)
         } else {
             top_bar(f, mut v)
@@ -166,7 +170,7 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
         put(mut v, "fresh", word, 13.0, ui.FACE_SEMIBOLD, color)
         put_line(mut v, "org", w.org_name, 13.0, ui.FACE_MEDIUM, FG)
         button(mut v, "dashboard", "Dashboard", .Ghost, false, false, .OpenDashboard)
-        button(mut v, "out", "Sign out", .Ghost, false, false, .SignOut)
+        button(mut v, "settings", "Settings", .Ghost, false, false, .OpenSettings)
     }
     let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
     v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
@@ -369,9 +373,11 @@ priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
     let page = v.style(ui.Style { pad: ui.Insets.all(32.0) })
     v.col("sign", ui.Box { h: .Fill, align: .Center, justify: .Center, style: page }) { mut v =>
         v.col("card", ui.Box { gap: 16.0, max_w: 420.0 }) { mut v =>
-            put(mut v, "title", "SolidPing Display", 26.0, ui.FACE_BOLD, FG)
+            put(mut v, "title", if f.settings { "Settings" } else { "SolidPing Display" }, 26.0, ui.FACE_BOLD, FG)
             v.describe_heading()
-            if w.access_lost {
+            if f.settings {
+                put(mut v, "now", "Now on ${w.account.server}. This stays until you sign in elsewhere.", 13.0, ui.FACE_REGULAR, MUTED)
+            } else if w.access_lost {
                 banner(mut v, "lost", "Signed out by the server", "The token was revoked or expired: sign in again",
                     status_tone(.Warning))
             }
@@ -398,6 +404,12 @@ priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
                         if f.with_token { .UseToken } else { .SignIn })
                     button(mut v, "other", if f.with_token { "Sign in with the browser instead" } else { "Use an API token instead" },
                         .Ghost, true, false, .ToggleToken)
+                }
+            }
+            if f.settings {
+                v.row("end", ui.Box { gap: 10.0 }) { mut v =>
+                    button(mut v, "back", "Back", .Secondary, true, false, .CloseSettings)
+                    button(mut v, "out", "Sign out", .Secondary, true, false, .SignOut)
                 }
             }
         }

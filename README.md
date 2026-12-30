@@ -57,7 +57,7 @@ tells you that there is a new version. A program that you built yourself never u
 ## Sign in
 
 Start it, keep `https://solidping.io` or type the address of your own server, and approve the code in your browser. You
-can also paste an API token.
+can also paste an API token. To move to another server or account later, or to sign out, open Settings.
 
 The settings are in `~/Library/Application Support/SolidPing Display` on macOS and `~/.config/solidping-display` on
 Linux, in a file that only you can read. `SOLIDPING_URL` and `SOLIDPING_TOKEN` win over it.
