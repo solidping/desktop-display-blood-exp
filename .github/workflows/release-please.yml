@@ -17,12 +17,12 @@ on:
         required: true
 permissions:
   contents: read
-concurrency:
-  group: release-please
-  cancel-in-progress: false
 jobs:
   release-please:
     if: github.event_name == 'push'
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,33 +36,23 @@ jobs:
         uses: googleapis/release-please-action@v5
         with:
           token: ${{ secrets.CI_PAT || github.token }}
-  build:
+  # Apart: GitHub may let a macOS job wait for long, and the Linux programs do not depend on it.
+  publish:
     needs: release-please
     if: ${{ !cancelled() && (needs.release-please.outputs.release_created == 'true' || github.event_name == 'workflow_dispatch') }}
-    uses: ./.github/workflows/build.yml
-    with:
-      ref: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
-      release: true
-  publish:
-    needs: [release-please, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, platforms: '["linux-x86_64", "linux-arm64"]' }
+          - { os: macos, platforms: '["macos-arm64"]' }
+    name: ${{ matrix.os }}
     permissions:
       contents: write
-    env:
-      TAG: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-      - run: node scripts/sign.mjs dist "${TAG#v}"
-        env:
-          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
-      - run: cd dist && sha256sum -- *.tar.gz | tee SHA256SUMS
-      - run: gh release upload "$TAG" dist/* --clobber
+    uses: ./.github/workflows/publish.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name || inputs.tag }}
+      os: ${{ matrix.os }}
+      platforms: ${{ matrix.platforms }}
+    secrets:
+      UPDATE_KEY: ${{ secrets.UPDATE_KEY }}

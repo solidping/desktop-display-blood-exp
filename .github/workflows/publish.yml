@@ -1,0 +1,53 @@
+# Builds a tag for some platforms, signs the updates and attaches the files to the release. release-please.yml calls it.
+name: Publish
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to build, e.g. v0.1.0
+        type: string
+        required: true
+      os:
+        description: What the names of the platforms start with
+        type: string
+        required: true
+      platforms:
+        description: JSON list of the platforms
+        type: string
+        required: true
+    secrets:
+      UPDATE_KEY:
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ inputs.tag }}
+      release: true
+      platforms: ${{ inputs.platforms }}
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: solidping-display-${{ inputs.os }}-*
+          path: dist
+          merge-multiple: true
+      - run: node scripts/sign.mjs dist "${TAG#v}"
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+      # One file per archive: the platforms are published at different times.
+      - run: cd dist && for f in *.tar.gz; do sha256sum -- "$f" | tee "$f.sha256"; done
+      - run: gh release upload "$TAG" dist/* --clobber
