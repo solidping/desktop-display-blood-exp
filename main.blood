@@ -142,7 +142,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
         }
         // Without a new version: a server that has nothing new to say is still there.
         face.world.heard = heard
-        let count = if face.visible && !face.settings { heard_text(face.world, face.now) } else { "" }
+        let count = if face.visible { heard_text(face.world, face.now) } else { "" }
         // Often enough that no second is skipped, and drawn only when the number changes.
         r.set_idle_wait_ms(if count.is_empty() { 1000 } else { 250 })
         if count != counted {
