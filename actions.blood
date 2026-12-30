@@ -3,10 +3,11 @@ namespace display
 
 @derive(Eq)
 pub enum Command {
-    /// Another account, or none. The main loop does this one and the next two itself.
+    /// Another account, or none. The main loop does this one and the next three itself.
     Switch(Account)
     CancelSignIn
     Restart
+    Quit
     Acknowledge { account: Account, uid: str, on: bool }
     SignIn { server: str }
     Open(str)
@@ -105,7 +106,7 @@ pub fn action_task(w: std.sync.Shared<std.sync.Mutex<World>>, queue: std.sync.Ch
             }
             .SignIn { server } => sign_in_with_browser(w, server)
             .Open(url) => open_link(url)
-            .Switch(_) | .CancelSignIn | .Restart => ()
+            .Switch(_) | .CancelSignIn | .Restart | .Quit => ()
             .Notify(a) => run_program(["notify-send", "--app-name=SolidPing", "--urgency=critical", "--", a.title, a.body])
         }
     }
@@ -119,6 +120,7 @@ pub fn on_message(mut f: Face, move msg: Msg) {
         .Open(url) => f.out.push(.Open(url))
         .OpenIncident(uid) => f.out.push(.Open("${a.server}/d/orgs/${a.org}/incidents/$uid"))
         .OpenCheck(uid) => f.out.push(.Open("${a.server}/d/orgs/${a.org}/checks/$uid"))
+        .CloseWindow => if f.has_tray { f.visible = false } else { f.out.push(.Quit) }
         .Restart => f.out.push(.Restart)
         .OpenReleases => f.out.push(.Open(RELEASES))
         .OpenDashboard => f.out.push(.Open("${a.server}/d/orgs/${a.org}"))

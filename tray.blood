@@ -1,0 +1,48 @@
+/// The icon in the menu bar of macOS or in the tray of a Linux desktop. BLOOD has none of its own: `native/` does.
+namespace display
+
+/// Only for the window's thread.
+pub extern service TraySys {
+    fn start() = "solidping_tray_start"
+    fn stop() = "solidping_tray_stop"
+    fn is_there() -> u32 = "solidping_tray_is_there"
+    fn show(look: Glance, count: u32, text: [u8]) = "solidping_tray_show"
+    fn poll(host: u64) -> u32 = "solidping_tray_poll"
+    fn hidden() = "solidping_tray_hidden"
+}
+
+/// What the user chose in the tray, as in `native/tray.h`.
+pub const TRAY_OPEN: u32 = 1
+pub const TRAY_QUIT: u32 = 2
+
+/// The state in one icon. The order is that of `native/tray.h`.
+@derive(Copy, Eq, Show)
+@repr(u32)
+pub enum Glance { Wait, Up, Warning, Degraded, Down, Lost }
+
+/// The state, how many incidents wait for the user, and the sentence that says it.
+pub fn glance(w: World, now: i64) -> (Glance, u64, str) {
+    if w.account.token.is_empty() || w.access_lost { return (.Wait, 0, "Not signed in") }
+    let b = w.board
+    match freshness(w.link, w.loaded, w.heard, now) {
+        .Connecting => return (.Wait, 0, "Connecting")
+        .Lost => return (.Lost, 0, "Server not reached")
+        .Stale => return (.Warning, 0, "Not live")
+        .Live | .Polling | .Reconnecting => ()
+    }
+    if b.incidents_total > 0 {
+        let waiting = b.unacknowledged()
+        let look: Glance = match gravity(b) {
+            .Down => .Down
+            .Degraded => .Degraded
+            _ => .Warning
+        }
+        let all = plural(b.incidents_total, "open incident", "open incidents")
+        return (look, waiting, if waiting > 0 { "$all, $waiting not acknowledged" } else { "$all, all acknowledged" })
+    }
+    if b.failing() > 0 {
+        return (if b.down > 0 { .Down } else { .Degraded }, 0, "${plural(b.failing(), "check is", "checks are")} failing")
+    }
+    if b.no_data > 0 { return (.Lost, 0, "${plural(b.no_data, "check", "checks")} without data") }
+    (.Up, 0, "All systems operational")
+}

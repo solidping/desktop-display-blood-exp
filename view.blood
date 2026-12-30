@@ -7,6 +7,7 @@ pub enum Msg {
     OpenIncident(str)
     OpenCheck(str)
     OpenDashboard
+    CloseWindow
     Restart
     OpenReleases
     Acknowledge { uid: str, on: bool }
@@ -26,6 +27,9 @@ pub struct Face {
     pub server: ui.TextField = ui.TextField {}
     pub token: ui.TextField = ui.TextField {}
     pub with_token: bool = false
+    /// Closed means hidden while the tray has an icon to open it again.
+    pub visible: bool = true
+    pub has_tray: bool = false
     /// Asked by the user, taken by the main loop.
     pub out: Vec<Command> = []
 }
@@ -228,7 +232,7 @@ priv fn hero(f: Face, fresh: Freshness, mut v: ui.View<Msg>) {
     if b.incidents_total > 0 {
         title = plural(b.incidents_total, "open incident", "open incidents")
         body = if waiting > 0 { "$waiting not acknowledged" } else { "All acknowledged" }
-        tone = kind_tone(b.incidents[0].kind)
+        tone = status_tone(gravity(b))
         solid = waiting > 0
     } else if b.failing() > 0 {
         title = "${plural(b.failing(), "check is", "checks are")} failing"

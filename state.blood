@@ -20,7 +20,7 @@ pub enum SignIn {
 
 /// Something new to tell the user outside the window.
 @derive(Eq, Show)
-pub struct Alert { pub title: str, pub body: str }
+pub struct Alert { pub title: str, pub body: str, pub incident: str }
 
 pub struct World {
     /// Goes up with each change, so that the window knows when to draw again.
@@ -80,7 +80,7 @@ pub fn World.keep(mut s: World, move board: Board) {
             let place = if i.place.is_empty() { "" } else { " in ${i.place}" }
             let what = if i.number > s.seen { i.kind.word() } else { "${i.kind.word()} again" }
             let body = if i.reason.is_empty() { "Incident #${i.number}$place" } else { "${i.reason}$place" }
-            s.alerts.push(Alert { title: "$what: ${i.name}", body })
+            s.alerts.push(Alert { title: "$what: ${i.name}", body, incident: i.uid.clone() })
         }
     }
     s.seen = if highest < 0 { 0 } else { highest }

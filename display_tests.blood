@@ -146,3 +146,45 @@ test "a release is signed for one platform, version and archive" {
     assert !is_signed(Release { signature: "", ..good.clone() }, "linux-x86_64", key)
     assert !is_signed(good, "linux-x86_64", "")
 }
+
+test "the tray says the state in one sentence, and is green only while the server is heard" {
+    let w = World {}
+    assert glance(w, 100).0 == Glance.Wait
+    w.account.token = "t"
+    assert glance(w, 100).2 == "Connecting"
+    w.loaded = true
+    w.link = .Live
+    w.heard = 100
+    assert glance(w, 100).0 == Glance.Up
+    assert glance(w, 100 + RECONNECTING_S).0 == Glance.Warning
+    assert glance(w, 100 + LOST_S).0 == Glance.Lost
+    w.board.degraded = 1
+    assert glance(w, 100) == (Glance.Degraded, 0, "1 check is failing")
+    w.board.incidents.push(Incident { uid: "i1", kind: .Down })
+    w.board.incidents.push(Incident { uid: "i2", kind: .Minor, acknowledged: 5 })
+    w.board.incidents_total = 2
+    assert glance(w, 100) == (Glance.Down, 1, "2 open incidents, 1 not acknowledged")
+}
+
+test "the worst incident gives the colour, not the newest" {
+    let b = Board {}
+    b.incidents = [Incident { kind: .Degraded }, Incident { kind: .Down }, Incident { kind: .Minor }]
+    assert gravity(b) == Status.Down
+    // What somebody already handles does not hide how bad the rest is.
+    b.incidents[1].acknowledged = 5
+    assert gravity(b) == Status.Degraded
+    b.incidents[0].acknowledged = 5
+    b.incidents[2].acknowledged = 5
+    assert gravity(b) == Status.Down
+}
+
+test "closing the window hides it only when the tray can open it again" {
+    let f = Face {}
+    f.has_tray = true
+    on_message(mut f, .CloseWindow)
+    assert !f.visible
+    assert f.out.is_empty()
+    let g = Face {}
+    on_message(mut g, .CloseWindow)
+    assert g.out[0] == Command.Quit
+}

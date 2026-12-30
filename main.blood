@@ -8,7 +8,8 @@ priv fn dispatch(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.C
     match c {
         .Switch(a) => { update(w, |mut s| s.switch_account(a.clone())); return }
         .CancelSignIn => { update(w, |mut s| { s.sign_in = .Idle; s.epoch += 1; s.version += 1 }); return }
-        .Restart => { update(w, |mut s| { s.restart = true }); return }
+        .Restart => { update(w, |mut s| { s.restart = true; s.quit = true }); return }
+        .Quit => { update(w, |mut s| { s.quit = true }); return }
         .SignIn { .. } => update(w, |mut s| { s.sign_in = .Starting; s.epoch += 1; s.version += 1 })
         .Acknowledge { uid, .. } => update(w, |mut s| { s.busy.push(uid.clone()); s.version += 1 })
         .Open(_) | .Notify(_) => ()
@@ -21,7 +22,7 @@ priv fn announce(commands: std.sync.Channel<Command>, alerts: [Alert]) needs { u
     for a in alerts {
         if std.os.target() is .MacOs {
             // Fails outside an application bundle: the window shows the incident anyway.
-            try { ui.desktop.notify(ui.desktop.Notification { title: a.title.clone(), body: a.body.clone() })? } catch {
+            try { ui.desktop.notify(ui.desktop.Notification { title: a.title.clone(), body: a.body.clone(), identifier: .Some(a.incident.clone()) })? } catch {
                 _ => std.sys.Stdio.eprintln("The notification was not shown: ${a.title}")
             }
         } else {
@@ -30,31 +31,60 @@ priv fn announce(commands: std.sync.Channel<Command>, alerts: [Alert]) needs { u
     }
 }
 
-/// The window, until the user closes it.
+/// A click on a notification of macOS opens its incident.
+priv fn open_clicked(mut f: Face) needs { ui.desktop.Host } {
+    let clicked = try { ui.desktop.poll_notification_click()? } catch {
+        // Outside an application bundle there are no notifications, so no clicks either.
+        ui.desktop.Error.Unsupported | ui.desktop.Error.Failed { .. } => .None
+        ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.InvalidInput { .. } => .None
+    }
+    if clicked is .Some(uid) { on_message(mut f, .OpenIncident(uid)) }
+}
+
+/// The window, until the user quits.
 priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Channel<Command>, server: str)
-    needs { ui.WindowHost, ui.desktop.Host, WakeSys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Stdio } {
+    needs { ui.WindowHost, ui.desktop.Host, WakeSys, TraySys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Stdio } {
     let face = Face {}
     face.server.set(server)
     let drawn: Option<u64> = .None
     let saved_epoch: u64 = 0
     let saved = Account {}
     let badge: u64 = 0
+    let shown = true
+    let told: Option<(Glance, u64, str)> = .None
+    TraySys.start()
+    defer TraySys.stop()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     r.set_idle_wait_ms(1000)
     while r.next(mut face,
-        |_, mut sh| {
+        |f, mut sh| {
             sh.window_with(ui.app.MAIN, "SolidPing Display", ui.app.WindowSpec {
-                kind: .Standard { initial_size: ui.Size { w: 760.0, h: 640.0 } }
+                kind: .Standard { initial_size: ui.Size { w: 760.0, h: 640.0 }, visible: f.visible, close: .Ask }
             })
+            sh.on_close(.CloseWindow)
             sh.every("tick", std.time.seconds(5), .Tick)
         },
         |_, f, mut v| draw(f, mut v),
         |mut f, move msg, mut _cmds| on_message(mut f, move msg)) {
         for c in std.mem.replace(mut face.out, []) { dispatch(w, commands, c.clone()) }
-        if std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.restart) { return }
+        if std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.quit) { return }
         face.now = std.sys.Clock.wall().ns / 1_000_000_000
         let window = r.window_handle(ui.app.MAIN)
+        match TraySys.poll(window) {
+            TRAY_OPEN => face.visible = true
+            TRAY_QUIT => return
+            _ => ()
+        }
+        face.has_tray = TraySys.is_there() != 0
+        // Without an icon, nothing could open the window again.
+        if !face.has_tray { face.visible = true }
+        if std.os.target() is .MacOs { open_clicked(mut face) }
+        if face.visible != shown {
+            shown = face.visible
+            if !shown { TraySys.hidden() }
+            r.invalidate(ui.app.MAIN)
+        }
         let news: Option<World> = std.sync.Shared.with_mutex<World, Option<World>>(w, |mut s| {
             s.window = window
             if drawn is .Some(v) && v == s.version { return .None }
@@ -84,12 +114,17 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
             face.world = move world
             r.invalidate(ui.app.MAIN)
         }
+        let now = glance(face.world, face.now)
+        if told != .Some(now.clone()) {
+            TraySys.show(now.0, now.1.to_u32(), std.bytes.of_str(now.2).view_of())
+            told = .Some(move now)
+        }
     }
 }
 
 /// Until the user closes the window. True when a new version has to start then.
 priv fn run(saved: Saved, program: str) -> bool
-    needs { ui.WindowHost, ui.desktop.Host, WakeSys, http.Client, http.HostLookup, std.tasks.Tasks, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, tls.Tls } {
+    needs { ui.WindowHost, ui.desktop.Host, WakeSys, TraySys, http.Client, http.HostLookup, std.tasks.Tasks, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, tls.Tls } {
     let w = std.sync.Shared.new_mutex<World>(World {
         account: Account { server: saved.server.clone(), token: saved.token.clone(), org: "" }
     })
@@ -116,7 +151,7 @@ pub fn main() -> u8 {
     provide {
         std.sys.SystemEnv, std.sys.FsSys, std.sys.SystemFs, std.sys.SystemStdio, std.sys.SystemProcess, std.sys.ProcSys
         std.sys.Clock.Live, std.sys.Net.Live, std.sys.Poll.Live, std.sys.Random.Live, std.sys.TlsRoots.Live
-        std.sys.Dns.Live, std.os.Libc, ui.WindowHost, ui.desktop.DesktopSys, WakeSys
+        std.sys.Dns.Live, std.os.Libc, ui.WindowHost, ui.desktop.DesktopSys, WakeSys, TraySys
         std.tasks.Tasks = std.tasks.PoolTasks
     } {
         provide { http.DnsLookup, ui.desktop.Host.Live, tls.Unaudited } {

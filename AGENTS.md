@@ -12,6 +12,8 @@ server is heard, a colour always with an icon and a word, incidents above failin
 - `actions.blood`: the task for what the user asks (acknowledge, sign in, open a link), and `on_message`.
 - `state.blood`: what the tasks and the window share, behind one mutex. `model.blood`: incidents and checks.
 - `view.blood`: the window. `main.blood`: the loop that copies the shared state when its version moved.
+- `tray.blood`: the icon in the tray or the menu bar, drawn by `native/tray_linux.c` (D-Bus, on its own thread) and
+  `native/tray_mac.m`. `native/Info.plist` and `icon.png` make the macOS application (`scripts/package.sh`).
 - `settings.blood`: the settings file. `update.blood`: the task that installs new releases.
 
 ## Rules
@@ -24,7 +26,10 @@ server is heard, a colour always with an icon and a word, incidents above failin
 - The token is in the settings file (mode 0600) and nowhere else: never logged, never in an address.
 - Never break `update.blood`, the names of the release files or the format of `update-<platform>.json` (`scripts/sign.mjs`): programs
   in use could no longer update. TLS is not audited: only the signature decides what is installed.
-- No dependency outside those shipped with BLOOD.
+- Closing the window hides it only while the tray icon is there. When the tray goes away, the window comes back: never leave
+  a program that the user can neither see nor quit.
+- The macOS bundle id and the path of the program inside the application never change: updates and notifications rely on both.
+- No dependency outside those shipped with BLOOD, and libdbus on Linux.
 - Never name a real company: use `acme`. PR titles are conventional commits.
 
 ## Commands

@@ -38,8 +38,9 @@ jobs:
       - name: Run the packed program
         run: |
           mkdir /tmp/try && tar xzf "dist/solidping-display-${{ matrix.platform }}.tar.gz" -C /tmp/try
-          ls -l /tmp/try
-          test "$(/tmp/try/solidping-display --version)" = "SolidPing Display $(sed -n 's/^    version: "\(.*\)".*/\1/p' package.blood)"
+          program=$(find /tmp/try -type f -name solidping-display)
+          ls -l "$program"
+          test "$("$program" --version)" = "SolidPing Display $(sed -n 's/^    version: "\(.*\)".*/\1/p' package.blood)"
       - uses: actions/upload-artifact@v7
         with:
           name: solidping-display-${{ matrix.platform }}

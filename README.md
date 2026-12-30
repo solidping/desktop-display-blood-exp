@@ -9,13 +9,17 @@ window for macOS and Linux. No browser and no Electron: one 3 MB program.
 
 ![Two open incidents](docs/incidents.png)
 
+![The icon in the tray of a Linux desktop, with its menu](docs/tray.png)
+
 ## What it does
 
 - Follows SolidPing's websocket: a change shows at once. It asks every 30 seconds only when the server has live updates disabled.
 - Shows the open incidents first, then the checks that are down, degraded, without data or in warning.
 - Acknowledges an incident, or takes the acknowledgement back.
-- Notifies you of a new incident (`notify-send` on Linux; on macOS only from an application bundle, which this
-  repository does not build yet). The Dock icon on macOS counts the incidents nobody acknowledged.
+- Has an icon in the tray (Linux) or in the menu bar (macOS): the state in colour, and how many incidents nobody
+  acknowledged. Its menu opens the window and quits.
+- Keeps running there when you close the window. Without a tray, closing the window quits.
+- Notifies you of a new incident, also with the window closed. The Dock icon on macOS has the same count.
 - Opens an incident or a check in the dashboard when you click it.
 - Never shows old news as live: "Reconnecting", then "Not live" after 1 minute and "Server not reached" after 3.
 
@@ -29,11 +33,13 @@ Each [release](https://github.com/solidping/desktop-display-blood-exp/releases/l
 | Linux, x86-64 | `solidping-display-linux-x86_64.tar.gz` |
 | Linux, arm64 | `solidping-display-linux-arm64.tar.gz` |
 
-Unpack it and run `./solidping-display`. The program is not signed by Apple: if you downloaded it with a browser, macOS
-refuses to open it until you run `xattr -d com.apple.quarantine solidping-display`.
+On Linux, unpack it and run `./solidping-display`. On macOS, unpack it and move `SolidPing Display` to your Applications.
+It is not signed by Apple: if you downloaded it with a browser, macOS refuses to open it until you run
+`xattr -dr com.apple.quarantine "/Applications/SolidPing Display.app"`.
 
 Linux needs glibc 2.39 (Ubuntu 24.04, Debian 13), a Vulkan driver, and FreeType, HarfBuzz, Fontconfig, xkbcommon,
-Wayland and XCB, which a desktop usually has.
+Wayland, XCB and D-Bus, which a desktop usually has. Notifications need `notify-send`. The tray icon needs a desktop that
+shows them: KDE, Xfce, Cinnamon and others do, GNOME needs the AppIndicator extension (Ubuntu has it).
 
 ### Updates
 
@@ -44,7 +50,7 @@ it in its own place. The window then offers to restart; otherwise the new versio
 only installs what the release key signed, for your platform and with a higher version, and only after the new program ran
 once on your computer.
 
-`SOLIDPING_DISPLAY_UPDATE=off` turns this off. When the program is in a folder that you cannot write to, the window only
+`SOLIDPING_DISPLAY_UPDATE=off` turns this off. When you renamed the program or cannot write to its folder, the window only
 tells you that there is a new version. A program that you built yourself never updates itself.
 
 ## Sign in
@@ -67,6 +73,8 @@ On macOS, with Xcode Command Line Tools 16.3 or newer:
 blood build display.main -o solidping-display
 ./solidping-display
 ```
+
+macOS only shows notifications of an application: `scripts/package.sh macos-arm64` makes one, in `dist/`.
 
 On Linux, with Clang 19 or newer, a Vulkan driver and [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v29
 unpacked in `/usr/local`:

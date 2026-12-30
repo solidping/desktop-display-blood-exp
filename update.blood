@@ -87,19 +87,31 @@ priv fn download(name: str, most: u64) -> Vec<u8> needs { http.Client } fails { 
     out
 }
 
-/// Unpacks the archive in `dir`, tries the new program, and puts it in place of `program`.
-priv fn replace(program: str, dir: str, version: str, archive: Vec<u8>)
+/// What the archive holds and an update replaces: the application on macOS, whose signature covers all its files.
+priv fn item() -> str { if std.os.target() is .MacOs { "SolidPing Display.app" } else { PROGRAM } }
+
+/// The program in it.
+priv fn inside() -> str { if std.os.target() is .MacOs { "${item()}/Contents/MacOS/$PROGRAM" } else { PROGRAM } }
+
+/// Unpacks the archive in `dir`, tries the new program, and puts it in `folder` in place of the old one.
+priv fn replace(folder: str, dir: str, version: str, archive: Vec<u8>)
     needs { std.sys.Fs, std.sys.Process } fails { UpdateError } {
     try {
         std.sys.Fs.write("$dir/archive.tar.gz", archive)?
-        let _ = std.sys.Process.run(std.sys.argv_command(["tar", "xzf", "$dir/archive.tar.gz", "-C", dir.clone(), PROGRAM]))?
+        let _ = std.sys.Process.run(std.sys.argv_command(["tar", "xzf", "$dir/archive.tar.gz", "-C", dir.clone()]))?
         // It must run on this computer: a library may be missing here.
-        let ask = std.sys.command("$dir/$PROGRAM")
+        let ask = std.sys.command("$dir/${inside()}")
         std.sys.arg(mut ask, "--version")
         let said = std.sys.Process.run(ask)?
         if said.stdout.trim() != "SolidPing Display $version" { fail UpdateError.Failed("The new program is not $version") }
-        // A program that runs keeps its old file.
-        std.sys.Fs.rename("$dir/$PROGRAM", program)?
+        // A program that runs keeps its old file. A folder, as on macOS, cannot be renamed over another one.
+        if std.os.target() is .MacOs { std.sys.Fs.rename("$folder/${item()}", "$dir/old")? }
+        try { std.sys.Fs.rename("$dir/${item()}", "$folder/${item()}")? } catch {
+            e => {
+                if std.os.target() is .MacOs { std.sys.Fs.rename("$dir/old", "$folder/${item()}")? }
+                fail e
+            }
+        }
     } catch {
         std.sys.IoError { .. } => fail UpdateError.Failed("The new program does not run here or cannot be written")
         std.sys.Nonzero { .. } => fail UpdateError.Failed("The new program does not run here")
@@ -109,15 +121,16 @@ priv fn replace(program: str, dir: str, version: str, archive: Vec<u8>)
 
 priv fn install(program: str, r: Release)
     needs { http.Client, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { UpdateError } {
-    let cut = try { program.rfind("/")? } catch { _ => fail UpdateError.ReadOnly(r.version.clone()) }
-    let folder = program[0..cut]
+    // Renamed, or taken out of its application: only the user knows what to replace.
+    if !program.ends_with("/${inside()}") { fail UpdateError.ReadOnly(r.version.clone()) }
+    let folder = program[0..program.len() - inside().len() - 1]
     let dir = "$folder/.$PROGRAM-${std.sys.Process.pid()}"
     // Before the download: a folder of the system stays read-only.
     try { std.sys.Fs.make_dir_all(dir)? } catch { _ => fail UpdateError.ReadOnly(r.version.clone()) }
     defer { try { std.sys.Fs.remove_tree(dir)? } catch { _ => std.sys.Stdio.eprintln("$dir cannot be removed") } }
     let archive = download("$PROGRAM-$PLATFORM.tar.gz", ARCHIVE_MAX)?
     if std.enc.hex_32(std.crypto.sha256(archive.view_of())) != r.sha256 { fail UpdateError.Failed("The archive is not the signed one") }
-    replace(program, dir, r.version, archive)?
+    replace(folder, dir, r.version, archive)?
 }
 
 /// Installs the last release when it is newer than `than`, and returns its version.
