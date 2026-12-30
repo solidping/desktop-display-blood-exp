@@ -185,6 +185,21 @@ pub fn read_checks(page: std.json.Value) -> Option<Vec<Check>> {
     .Some(move out)
 }
 
+/// How bad the open incidents are: the worst of those nobody acknowledged, or of all when none waits.
+pub fn gravity(b: Board) -> Status {
+    let waiting = b.unacknowledged() > 0
+    let out: Status = .Warning
+    for i in b.incidents {
+        if waiting && i.acknowledged != 0 { continue }
+        match i.kind {
+            .Critical | .Down => return .Down
+            .Major | .Degraded => out = .Degraded
+            .Minor | .SloBurn => ()
+        }
+    }
+    out
+}
+
 /// Not acknowledged first, then the newest.
 priv fn incident_order(a: Incident, b: Incident) -> Ordering {
     let a_open = a.acknowledged == 0

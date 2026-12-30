@@ -9,20 +9,55 @@ window for macOS and Linux. No browser and no Electron: one 3 MB program.
 
 ![Two open incidents](docs/incidents.png)
 
+![The icon in the tray of a Linux desktop, with its menu](docs/tray.png)
+
 ## What it does
 
 - Follows SolidPing's websocket: a change shows at once. It asks every 30 seconds only when the server has live updates disabled.
 - Shows the open incidents first, then the checks that are down, degraded, without data or in warning.
 - Acknowledges an incident, or takes the acknowledgement back.
-- Notifies you of a new incident (`notify-send` on Linux; on macOS only from an application bundle, which this
-  repository does not build yet). The Dock icon on macOS counts the incidents nobody acknowledged.
+- Has an icon in the tray (Linux) or in the menu bar (macOS): the state in colour, and how many incidents nobody
+  acknowledged. Its menu opens the window and quits.
+- Keeps running there when you close the window. Without a tray, closing the window quits.
+- Notifies you of a new incident, also with the window closed. The Dock icon on macOS has the same count.
 - Opens an incident or a check in the dashboard when you click it.
 - Never shows old news as live: "Reconnecting", then "Not live" after 1 minute and "Server not reached" after 3.
+
+## Install
+
+Each [release](https://github.com/solidping/desktop-display-blood-exp/releases/latest) has one file per platform:
+
+| Platform | File |
+|---|---|
+| macOS 15 or newer, Apple silicon | `solidping-display-macos-arm64.tar.gz` |
+| Linux, x86-64 | `solidping-display-linux-x86_64.tar.gz` |
+| Linux, arm64 | `solidping-display-linux-arm64.tar.gz` |
+
+On Linux, unpack it and run `./solidping-display`. On macOS, unpack it and move `SolidPing Display` to your Applications.
+macOS then asks whether it may send notifications: it never does so for a program in a temporary folder.
+It is not signed by Apple: if you downloaded it with a browser, macOS refuses to open it until you run
+`xattr -dr com.apple.quarantine "/Applications/SolidPing Display.app"`.
+
+Linux needs glibc 2.39 (Ubuntu 24.04, Debian 13), a Vulkan driver, and FreeType, HarfBuzz, Fontconfig, xkbcommon,
+Wayland, XCB and D-Bus, which a desktop usually has. Notifications need `notify-send`. The tray icon needs a desktop that
+shows them: KDE, Xfce, Cinnamon and others do, GNOME needs the AppIndicator extension (Ubuntu has it).
+
+### Updates
+
+![Version 0.2.0 is installed, with a Restart button](docs/update.png)
+
+The program of a release updates itself: a minute after it starts, then once a day, it looks for a newer release and puts
+it in its own place. The window then offers to restart; otherwise the new version runs the next time you start it. It
+only installs what the release key signed, for your platform and with a higher version, and only after the new program ran
+once on your computer.
+
+`SOLIDPING_DISPLAY_UPDATE=off` turns this off. When you renamed the program or cannot write to its folder, the window only
+tells you that there is a new version. A program that you built yourself never updates itself.
 
 ## Sign in
 
 Start it, keep `https://solidping.io` or type the address of your own server, and approve the code in your browser. You
-can also paste an API token.
+can also paste an API token. To move to another server or account later, or to sign out, open Settings.
 
 The settings are in `~/Library/Application Support/SolidPing Display` on macOS and `~/.config/solidping-display` on
 Linux, in a file that only you can read. `SOLIDPING_URL` and `SOLIDPING_TOKEN` win over it.
@@ -31,7 +66,7 @@ The token field shows the token as you type it: BLOOD's interface kit has no mas
 
 ## Build
 
-You need [BLOOD](https://blood-lang.org) 0.0.26.
+You need [BLOOD](https://blood-lang.org) v0.0.27.
 
 On macOS, with Xcode Command Line Tools 16.3 or newer:
 
@@ -39,6 +74,8 @@ On macOS, with Xcode Command Line Tools 16.3 or newer:
 blood build display.main -o solidping-display
 ./solidping-display
 ```
+
+macOS only shows notifications of an application: `scripts/package.sh macos-arm64` makes one, in `dist/`.
 
 On Linux, with Clang 19 or newer, a Vulkan driver and [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v29
 unpacked in `/usr/local`:

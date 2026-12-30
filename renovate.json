@@ -1,0 +1,52 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "prConcurrentLimit": 3,
+  "labels": ["deps"],
+  "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
+  "packageRules": [
+    {
+      "description": "GitHub Actions: one PR, merged with squash once CI passes. Renovate merges itself (platformAutomerge off): this repo has no required checks, so GitHub's native auto-merge would merge before CI finishes.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "github-actions (non-major)",
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash",
+      "platformAutomerge": false
+    },
+    {
+      "description": "BLOOD breaks its own language and libraries at each release, and CI does not open a window or a TLS connection: try it, then merge by hand. The group name makes the branch renovate/blood, which the lock job of ci.yml looks for.",
+      "matchDepNames": ["blood"],
+      "groupName": "blood",
+      "separateMajorMinor": false,
+      "automerge": false
+    },
+    {
+      "description": "BLOOD's native UI needs wgpu-native v29: move this limit when its README names another version.",
+      "matchDepNames": ["wgpu-native"],
+      "versioning": "loose",
+      "allowedVersions": "/^v29\\./",
+      "automerge": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The versions and checksums of toolchain.env",
+      "managerFilePatterns": ["/^toolchain\\.env$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+) packageName=(?<packageName>\\S+)\\n[A-Z]+_VERSION_\\w+=(?<currentValue>\\S+)\\n[A-Z]+_SHA256_\\w+=(?<currentDigest>[a-f0-9]{64})"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "The BLOOD version that the README asks for",
+      "managerFilePatterns": ["/^README\\.md$/"],
+      "matchStrings": ["You need \\[BLOOD\\]\\(https://blood-lang\\.org\\) (?<currentValue>v\\S+)\\.\\n"],
+      "depNameTemplate": "blood",
+      "packageNameTemplate": "anomalyco/blood",
+      "datasourceTemplate": "github-releases"
+    }
+  ]
+}

@@ -1,0 +1,176 @@
+/// The program replaces itself with the last release.
+///
+/// Each release has `update-<platform>.json`, written by `scripts/sign.mjs`: a version, the SHA-256 of the archive and
+/// a signature that covers both. Neither the site nor who answers in its place can choose what runs here.
+namespace display
+
+/// The Ed25519 public key of the releases, in base64.
+pub const UPDATE_KEY: str = "cnIUkN6LHI8e6ibGZokcst4nJegoUUwa1lGk+lie3ok="
+/// The platform, as in the names of the release files. `scripts/package.sh` writes it for a release: a program you built
+/// yourself has none and stays as it is.
+const PLATFORM: str = ""
+const RELEASES: str = "https://github.com/solidping/desktop-display-blood-exp/releases/latest"
+const PROGRAM: str = "solidping-display"
+
+const FIRST_CHECK_S: u64 = 60
+const DAY_S: u64 = 86_400
+const RETRY_S: u64 = 3_600
+const ARCHIVE_MAX: u64 = 134_217_728
+
+@derive(std.Json, Eq)
+pub struct Release { pub version: str, pub sha256: str, pub signature: str }
+
+/// What the window says about it.
+@derive(Eq, Show)
+pub enum Update {
+    None
+    /// In place of this program: it runs at the next start.
+    Installed(str)
+    /// Newer, but this program cannot be replaced: the user has to.
+    Available(str)
+}
+
+pub enum UpdateError {
+    /// The network, the disk or a bad file: try again later.
+    Failed(str)
+    /// The folder of the program belongs to someone else.
+    ReadOnly(str)
+}
+
+/// `1.2.3`, and nothing else.
+priv fn parse_version(text: str) -> Option<[u64; 3]> {
+    let out: [u64; 3] = [0; 3]
+    let part: u64 = 0
+    let digits: u64 = 0
+    for b in std.bytes.of_str(text) {
+        if b == 46 {
+            if digits == 0 || part == 2 { return .None }
+            part += 1
+            digits = 0
+        } else if b >= 48 && b <= 57 && digits < 9 {
+            out[part] = out[part] * 10 + (b - 48).to_u64()
+            digits += 1
+        } else { return .None }
+    }
+    if part == 2 && digits > 0 { .Some(out) } else { .None }
+}
+
+pub fn is_newer(version: str, than: str) -> bool {
+    let (.Some(a), .Some(b)) = (parse_version(version), parse_version(than)) else { return false }
+    for n in 0..3 { if a[n] != b[n] { return a[n] > b[n] } }
+    false
+}
+
+/// Whether the key signed this release for this platform.
+pub fn is_signed(r: Release, platform: str, key: str) -> bool {
+    let message = "solidping-desktop-display|$platform|${r.version}|${r.sha256}"
+    try {
+        let raw = std.enc.base64_decode_vec(std.bytes.of_str(key).view_of(), .Standard)?
+        if raw.len() != 32 { return false }
+        let k: [u8; 32] = [0; 32]
+        for n in 0..32 { k[n] = raw[n] }
+        let signature = std.enc.base64_decode_vec(std.bytes.of_str(r.signature).view_of(), .Standard)?
+        std.crypto.ed25519_verify_bytes(k, std.bytes.of_str(message).view_of(), signature.view_of()) is .Valid
+    } catch { std.Malformed { .. } => false }
+}
+
+priv fn download(name: str, most: u64) -> Vec<u8> needs { http.Client } fails { UpdateError } {
+    let r = http.ClientRequest.new(.Get, "$RELEASES/download/$name")
+        .with_timeout(http.ClientTimeout { connect_ms: 10_000, headers_ms: 30_000, total_ms: 600_000, idle_ms: 30_000 })
+        .with_max_response_bytes(most)
+    let answer = try { http.execute_with_redirects(r, http.RedirectConfig {})? } catch {
+        _ => fail UpdateError.Failed("$name cannot be downloaded")
+    }
+    if answer.status != 200 { fail UpdateError.Failed("$name: HTTP ${answer.status}") }
+    let out: Vec<u8> = []
+    out.push_bytes(answer.bytes())
+    out
+}
+
+/// What the archive holds and an update replaces: the application on macOS, whose signature covers all its files.
+priv fn item() -> str { if std.os.target() is .MacOs { "SolidPing Display.app" } else { PROGRAM } }
+
+/// The program in it.
+priv fn inside() -> str { if std.os.target() is .MacOs { "${item()}/Contents/MacOS/$PROGRAM" } else { PROGRAM } }
+
+/// Unpacks the archive in `dir`, tries the new program, and puts it in `folder` in place of the old one.
+priv fn replace(folder: str, dir: str, version: str, archive: Vec<u8>)
+    needs { std.sys.Fs, std.sys.Process } fails { UpdateError } {
+    try {
+        std.sys.Fs.write("$dir/archive.tar.gz", archive)?
+        let _ = std.sys.Process.run(std.sys.argv_command(["tar", "xzf", "$dir/archive.tar.gz", "-C", dir.clone()]))?
+        // It must run on this computer: a library may be missing here.
+        let ask = std.sys.command("$dir/${inside()}")
+        std.sys.arg(mut ask, "--version")
+        let said = std.sys.Process.run(ask)?
+        if said.stdout.trim() != "SolidPing Display $version" { fail UpdateError.Failed("The new program is not $version") }
+        // A program that runs keeps its old file. A folder, as on macOS, cannot be renamed over another one.
+        if std.os.target() is .MacOs { std.sys.Fs.rename("$folder/${item()}", "$dir/old")? }
+        try { std.sys.Fs.rename("$dir/${item()}", "$folder/${item()}")? } catch {
+            e => {
+                if std.os.target() is .MacOs { std.sys.Fs.rename("$dir/old", "$folder/${item()}")? }
+                fail e
+            }
+        }
+    } catch {
+        std.sys.IoError { .. } => fail UpdateError.Failed("The new program does not run here or cannot be written")
+        std.sys.Nonzero { .. } => fail UpdateError.Failed("The new program does not run here")
+        e => fail e
+    }
+}
+
+priv fn install(program: str, r: Release)
+    needs { http.Client, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { UpdateError } {
+    // Renamed, or taken out of its application: only the user knows what to replace.
+    if !program.ends_with("/${inside()}") { fail UpdateError.ReadOnly(r.version.clone()) }
+    let folder = program[0..program.len() - inside().len() - 1]
+    let dir = "$folder/.$PROGRAM-${std.sys.Process.pid()}"
+    // Before the download: a folder of the system stays read-only.
+    try { std.sys.Fs.make_dir_all(dir)? } catch { _ => fail UpdateError.ReadOnly(r.version.clone()) }
+    defer { try { std.sys.Fs.remove_tree(dir)? } catch { _ => std.sys.Stdio.eprintln("$dir cannot be removed") } }
+    let archive = download("$PROGRAM-$PLATFORM.tar.gz", ARCHIVE_MAX)?
+    if std.enc.hex_32(std.crypto.sha256(archive.view_of())) != r.sha256 { fail UpdateError.Failed("The archive is not the signed one") }
+    replace(folder, dir, r.version, archive)?
+}
+
+/// Installs the last release when it is newer than `than`, and returns its version.
+priv fn check(program: str, than: str) -> Option<str>
+    needs { http.Client, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { UpdateError } {
+    let text = download("update-$PLATFORM.json", 65_536)?
+    let r = try { std.json.decode<Release>(std.text.from_utf8_lossy(text.view_of()))? } catch {
+        _ => fail UpdateError.Failed("The description of the release cannot be read")
+    }
+    if !is_newer(r.version, than) { return .None }
+    if !is_signed(r, PLATFORM, UPDATE_KEY) { fail UpdateError.Failed("The release is not signed with the right key") }
+    install(program, r)?
+    .Some(r.version.clone())
+}
+
+pub fn updates_itself() -> bool needs { std.sys.Env } {
+    !PLATFORM.is_empty() && std.sys.Env.var_non_empty("SOLIDPING_DISPLAY_UPDATE") != .Some("off")
+}
+
+/// The task itself: a minute after the start, then each day. Without a program to replace, it does nothing.
+pub fn update_task(w: std.sync.Shared<std.sync.Mutex<World>>, program: str)
+    needs { http.Client, WakeSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if program.is_empty() { return }
+    let current = VERSION
+    let wait = FIRST_CHECK_S
+    loop {
+        let until = std.sys.Clock.now() + wait * 1_000_000_000
+        while std.sys.Clock.now() < until {
+            if std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.quit) { return }
+            std.sys.Clock.sleep(std.time.millis(200))
+        }
+        wait = DAY_S
+        try {
+            if check(program, current)? is .Some(version) {
+                current = version.clone()
+                update(w, |mut s| { s.update = .Installed(version.clone()); s.version += 1 })
+            }
+        } catch {
+            UpdateError.ReadOnly(version) => update(w, |mut s| { s.update = .Available(version.clone()); s.version += 1 })
+            UpdateError.Failed(why) => { std.sys.Stdio.eprintln("Update: $why"); wait = RETRY_S }
+        }
+    }
+}

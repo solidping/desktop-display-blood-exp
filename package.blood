@@ -1,8 +1,21 @@
 Package {
     name: "display"
-    version: "0.1.0"
+    version: "0.1.0" // x-release-please-version
     entry: "display.main"
-    ffi: Ffi { symbols: ["blood_ui_post_event"] }
-    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "ui.tokens", source: .Blood }, Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }, Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }]
-    grants: [Grant { via: ["http", "schedule"], caps: [.Clock] }, Grant { via: ["http", "tls"], caps: [.Fs] }, Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }]
+    ffi: Ffi {
+        symbols: ["blood_ui_post_event", "solidping_tray_*"]
+        common: Link { include_dirs: ["native"] }
+        macos: Link {
+            c_sources: ["native/tray_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "UserNotifications"]
+        }
+        linux: Link {
+            c_sources: ["native/tray_linux.c"]
+            c_flags: ["-std=c23", "-Wall", "-Wextra", "-I/usr/include/dbus-1.0", "-I/usr/lib/x86_64-linux-gnu/dbus-1.0/include", "-I/usr/lib/aarch64-linux-gnu/dbus-1.0/include"]
+            libs: ["dbus-1"]
+        }
+    }
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "ui.tokens", source: .Blood }, Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }, Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }, Dep { name: "tls", source: .Blood, caps: [.Fs] }]
+    grants: [Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }, Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }]
 }

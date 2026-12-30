@@ -1,0 +1,48 @@
+# Checks, tests and packs the program on every platform. ci.yml and release-please.yml call it.
+name: Build
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: What to build, the commit of the run when empty
+        type: string
+        default: ""
+      release:
+        description: Whether the programs update themselves
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: macos-arm64, runner: macos-26 }
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - run: scripts/setup.sh
+      - run: blood check
+      - run: blood lint
+      - run: blood test
+      - run: scripts/package.sh
+        env:
+          RELEASE: ${{ inputs.release && '1' || '' }}
+      - name: Run the packed program
+        run: |
+          mkdir /tmp/try && tar xzf "dist/solidping-display-${{ matrix.platform }}.tar.gz" -C /tmp/try
+          program=$(find /tmp/try -type f -name solidping-display)
+          ls -l "$program"
+          test "$("$program" --version)" = "SolidPing Display $(sed -n 's/^    version: "\(.*\)".*/\1/p' package.blood)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: solidping-display-${{ matrix.platform }}
+          path: dist/*.tar.gz
+          if-no-files-found: error

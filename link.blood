@@ -152,7 +152,7 @@ priv fn add(mut due: Due, ask: Ask) {
 
 /// Follows an open websocket until it ends.
 priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut conn: http.WsConn, mut board: Board) -> End
-    needs { http.Client, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio } {
+    needs { http.Client, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, tls.Tls } {
     try {
         conn.send_text("{\"type\":\"subscribe\",\"entity\":\"incidents\"}", std.sys.Clock.now() + SEND_NS)?
         conn.send_text("{\"type\":\"subscribe\",\"entity\":\"checks\"}", std.sys.Clock.now() + SEND_NS)?
@@ -213,7 +213,7 @@ priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account
 
 /// Opens the websocket and stays on it.
 priv fn live(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut board: Board) -> End
-    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, tls.Tls } {
     let bearer = "Bearer ${a.token}"
     let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 10_000 }
     let conn = try { http.WsConn.connect(websocket_url(a), [("Authorization", bearer)], .None, config)? } catch {
@@ -231,7 +231,7 @@ priv fn live(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, 
 
 /// One account, from its sign-in to its sign-out.
 priv fn serve(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, move a: Account)
-    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, tls.Tls } {
     let board = Board {}
     let tries: u64 = 0
     let no_socket_until: u64 = 0
@@ -282,7 +282,7 @@ priv fn serve(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, move a: Acc
 
 /// The task itself: waits for an account, serves it, and starts again until the application quits.
 pub fn link_task(w: std.sync.Shared<std.sync.Mutex<World>>)
-    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, tls.Tls } {
     loop {
         let (quit, epoch, account) = std.sync.Shared.with_mutex<World, (bool, u64, Option<Account>)>(w, |mut s| {
             let ready = !s.account.token.is_empty() && !s.access_lost

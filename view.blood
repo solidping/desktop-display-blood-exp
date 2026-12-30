@@ -7,6 +7,9 @@ pub enum Msg {
     OpenIncident(str)
     OpenCheck(str)
     OpenDashboard
+    CloseWindow
+    Restart
+    OpenReleases
     Acknowledge { uid: str, on: bool }
     ServerEdited(ui.FieldChange)
     TokenEdited(ui.FieldChange)
@@ -15,6 +18,8 @@ pub enum Msg {
     UseToken
     CancelSignIn
     SignOut
+    OpenSettings
+    CloseSettings
 }
 
 /// What the window draws, copied from the shared state when that one changed.
@@ -24,6 +29,13 @@ pub struct Face {
     pub server: ui.TextField = ui.TextField {}
     pub token: ui.TextField = ui.TextField {}
     pub with_token: bool = false
+    /// The sign-in form over a display that is already signed in, to change the server.
+    pub settings: bool = false
+    /// Closed means hidden while the tray has an icon to open it again.
+    pub visible: bool = true
+    pub has_tray: bool = false
+    /// macOS refuses the notifications without asking the user.
+    pub muted: bool = false
     /// Asked by the user, taken by the main loop.
     pub out: Vec<Command> = []
 }
@@ -123,10 +135,12 @@ priv fn button(mut v: ui.View<Msg>, key: str, label: str, look: Look, large: boo
 pub fn draw(f: Face, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(BG)) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        if f.world.account.token.is_empty() || f.world.access_lost {
+        if f.settings || f.world.account.token.is_empty() || f.world.access_lost {
             sign_in(f, mut v)
         } else {
             top_bar(f, mut v)
+            update_bar(f, mut v)
+            muted_bar(f, mut v)
             board(f, mut v)
         }
     }
@@ -149,17 +163,43 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
         .Stale => "Not live"
         .Lost => "Server not reached"
     }
-    let bar = v.style(ui.Style { pad: ui.Insets.xy(20.0, 12.0) })
+    // macOS draws the buttons of the window over its content.
+    let left: f32 = if std.os.target() is .MacOs { 84.0 } else { 20.0 }
+    let bar = v.style(ui.Style { pad: ui.Insets { left, ..ui.Insets.xy(20.0, 12.0) } })
     let dot = v.style(ui.Style { bg: .Some(rgb(color)), corners: .Circle })
     v.row("top", ui.Box { gap: 8.0, align: .Center, style: bar }) { mut v =>
         v.rect("dot", ui.Box { style: dot, ..ui.Box.fixed(9.0, 9.0) })
         put(mut v, "fresh", word, 13.0, ui.FACE_SEMIBOLD, color)
         put_line(mut v, "org", w.org_name, 13.0, ui.FACE_MEDIUM, FG)
         button(mut v, "dashboard", "Dashboard", .Ghost, false, false, .OpenDashboard)
-        button(mut v, "out", "Sign out", .Ghost, false, false, .SignOut)
+        button(mut v, "settings", "Settings", .Ghost, false, false, .OpenSettings)
     }
     let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
     v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+}
+
+/// A new version, in one quiet line: it is never as important as an incident.
+priv fn update_bar(f: Face, mut v: ui.View<Msg>) {
+    let (text, label, msg) = match f.world.update {
+        .None => return
+        .Installed(version) => ("Version $version is installed", "Restart", Msg.Restart)
+        .Available(version) => ("Version $version is available, but this program cannot replace itself", "Download", Msg.OpenReleases)
+    }
+    let bar = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 8.0) })
+    v.row("update", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
+        symbol(mut v, "i", "arrow.clockwise", 14.0, PRIMARY)
+        put_line(mut v, "text", text, 13.0, ui.FACE_MEDIUM, FG)
+        button(mut v, "do", label, .Secondary, false, false, move msg)
+    }
+}
+
+priv fn muted_bar(f: Face, mut v: ui.View<Msg>) {
+    if !f.muted { return }
+    let bar = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 8.0) })
+    v.row("muted", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
+        symbol(mut v, "i", "exclamationmark.triangle", 14.0, WARN)
+        put_line(mut v, "text", "No notifications from this folder: move the program to your Applications", 13.0, ui.FACE_MEDIUM, FG)
+    }
 }
 
 priv fn board(f: Face, mut v: ui.View<Msg>) {
@@ -210,7 +250,7 @@ priv fn hero(f: Face, fresh: Freshness, mut v: ui.View<Msg>) {
     if b.incidents_total > 0 {
         title = plural(b.incidents_total, "open incident", "open incidents")
         body = if waiting > 0 { "$waiting not acknowledged" } else { "All acknowledged" }
-        tone = kind_tone(b.incidents[0].kind)
+        tone = status_tone(gravity(b))
         solid = waiting > 0
     } else if b.failing() > 0 {
         title = "${plural(b.failing(), "check is", "checks are")} failing"
@@ -335,9 +375,11 @@ priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
     let page = v.style(ui.Style { pad: ui.Insets.all(32.0) })
     v.col("sign", ui.Box { h: .Fill, align: .Center, justify: .Center, style: page }) { mut v =>
         v.col("card", ui.Box { gap: 16.0, max_w: 420.0 }) { mut v =>
-            put(mut v, "title", "SolidPing Display", 26.0, ui.FACE_BOLD, FG)
+            put(mut v, "title", if f.settings { "Settings" } else { "SolidPing Display" }, 26.0, ui.FACE_BOLD, FG)
             v.describe_heading()
-            if w.access_lost {
+            if f.settings {
+                put(mut v, "now", "Now on ${w.account.server}. This stays until you sign in elsewhere.", 13.0, ui.FACE_REGULAR, MUTED)
+            } else if w.access_lost {
                 banner(mut v, "lost", "Signed out by the server", "The token was revoked or expired: sign in again",
                     status_tone(.Warning))
             }
@@ -364,6 +406,12 @@ priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
                         if f.with_token { .UseToken } else { .SignIn })
                     button(mut v, "other", if f.with_token { "Sign in with the browser instead" } else { "Use an API token instead" },
                         .Ghost, true, false, .ToggleToken)
+                }
+            }
+            if f.settings {
+                v.row("end", ui.Box { gap: 10.0 }) { mut v =>
+                    button(mut v, "back", "Back", .Secondary, true, false, .CloseSettings)
+                    button(mut v, "out", "Sign out", .Secondary, true, false, .SignOut)
                 }
             }
         }

@@ -121,3 +121,88 @@ test "a pasted token signs in and leaves the field" {
     assert f.out[0] == Command.Switch(Account { server: "https://acme.com", token: "pat_example", org: "" })
     assert f.token.value.is_empty()
 }
+
+test "only a higher version is an update" {
+    assert is_newer("0.2.0", "0.1.9")
+    assert is_newer("0.10.0", "0.9.0")
+    assert is_newer("1.0.0", "0.99.99")
+    assert !is_newer("0.1.0", "0.1.0")
+    assert !is_newer("0.1.0", "0.2.0")
+    for bad in ["", "1", "1.2", "1.2.3.4", "1..3", "1.2.", "v1.2.3", "1.2.3-rc1"] { assert !is_newer(bad, "0.0.0") }
+}
+
+test "a release is signed for one platform, version and archive" {
+    // From a key made for this test alone.
+    let key = "jKjA2M1gF+eTEgwlkc/6hH2vfs85U+ZZCMRhqP7Q9NM="
+    let good = Release {
+        version: "1.2.3"
+        sha256: "abababababababababababababababababababababababababababababababab"
+        signature: "b6C7TfiR5bxF0brgJtuAsy6b8UqH3rEtyaERVb9EWLsUojh4y/SmZgyzCdmQyPVj8CTUmLX5p9/hzob1FLZGBg=="
+    }
+    assert is_signed(good, "linux-x86_64", key)
+    assert !is_signed(good, "linux-arm64", key)
+    assert !is_signed(Release { version: "1.2.4", ..good.clone() }, "linux-x86_64", key)
+    assert !is_signed(Release { sha256: "00", ..good.clone() }, "linux-x86_64", key)
+    assert !is_signed(Release { signature: "", ..good.clone() }, "linux-x86_64", key)
+    assert !is_signed(good, "linux-x86_64", "")
+}
+
+test "the tray says the state in one sentence, and is green only while the server is heard" {
+    let w = World {}
+    assert glance(w, 100).0 == Glance.Wait
+    w.account.token = "t"
+    assert glance(w, 100).2 == "Connecting"
+    w.loaded = true
+    w.link = .Live
+    w.heard = 100
+    assert glance(w, 100).0 == Glance.Up
+    assert glance(w, 100 + RECONNECTING_S).0 == Glance.Warning
+    assert glance(w, 100 + LOST_S).0 == Glance.Lost
+    w.board.degraded = 1
+    assert glance(w, 100) == (Glance.Degraded, 0, "1 check is failing")
+    w.board.incidents.push(Incident { uid: "i1", kind: .Down })
+    w.board.incidents.push(Incident { uid: "i2", kind: .Minor, acknowledged: 5 })
+    w.board.incidents_total = 2
+    assert glance(w, 100) == (Glance.Down, 1, "2 open incidents, 1 not acknowledged")
+}
+
+test "the worst incident gives the colour, not the newest" {
+    let b = Board {}
+    b.incidents = [Incident { kind: .Degraded }, Incident { kind: .Down }, Incident { kind: .Minor }]
+    assert gravity(b) == Status.Down
+    // What somebody already handles does not hide how bad the rest is.
+    b.incidents[1].acknowledged = 5
+    assert gravity(b) == Status.Degraded
+    b.incidents[0].acknowledged = 5
+    b.incidents[2].acknowledged = 5
+    assert gravity(b) == Status.Down
+}
+
+test "closing the window hides it only when the tray can open it again" {
+    let f = Face {}
+    f.has_tray = true
+    on_message(mut f, .CloseWindow)
+    assert !f.visible
+    assert f.out.is_empty()
+    let g = Face {}
+    on_message(mut g, .CloseWindow)
+    assert g.out[0] == Command.Quit
+}
+
+test "the settings change the server, and leaving them keeps the account" {
+    let f = Face {}
+    f.world.account = Account { server: "https://a.acme.com", token: "t", org: "acme" }
+    on_message(mut f, .OpenSettings)
+    assert f.settings && f.server.value == "https://a.acme.com"
+    on_message(mut f, .CloseSettings)
+    assert !f.settings && f.out.is_empty()
+    on_message(mut f, .OpenSettings)
+    f.server.set("b.acme.com")
+    on_message(mut f, .SignIn)
+    assert f.out.len() == 1 && f.out[0] == Command.SignIn { server: "https://b.acme.com" }
+    // A sign-in under way stops with the settings.
+    f.out = []
+    f.world.sign_in = .Starting
+    on_message(mut f, .CloseSettings)
+    assert f.out.len() == 1 && f.out[0] == Command.CancelSignIn
+}

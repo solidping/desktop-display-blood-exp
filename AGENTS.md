@@ -12,7 +12,9 @@ server is heard, a colour always with an icon and a word, incidents above failin
 - `actions.blood`: the task for what the user asks (acknowledge, sign in, open a link), and `on_message`.
 - `state.blood`: what the tasks and the window share, behind one mutex. `model.blood`: incidents and checks.
 - `view.blood`: the window. `main.blood`: the loop that copies the shared state when its version moved.
-- `settings.blood`: the settings file.
+- `tray.blood`: the icon in the tray or the menu bar, drawn by `native/tray_linux.c` (D-Bus, on its own thread) and
+  `native/tray_mac.m`. `native/Info.plist` and `icon.png` make the macOS application (`scripts/package.sh`).
+- `settings.blood`: the settings file. `update.blood`: the task that installs new releases.
 
 ## Rules
 
@@ -22,13 +24,29 @@ server is heard, a colour always with an icon and a word, incidents above failin
 - Every change of `World` raises `version`, or the window does not draw it. A task checks `epoch` before it writes: the
   user may have signed out since.
 - The token is in the settings file (mode 0600) and nowhere else: never logged, never in an address.
-- No dependency outside those shipped with BLOOD.
+- Never break `update.blood`, the names of the release files or the format of `update-<platform>.json` (`scripts/sign.mjs`): programs
+  in use could no longer update. TLS is not audited: only the signature decides what is installed.
+- Closing the window hides it only while the tray icon is there. When the tray goes away, the window comes back: never leave
+  a program that the user can neither see nor quit.
+- The macOS bundle id and the path of the program inside the application never change: updates and notifications rely on both.
+- No dependency outside those shipped with BLOOD, and libdbus on Linux.
 - Never name a real company: use `acme`. PR titles are conventional commits.
 
 ## Commands
 
-BLOOD 0.0.26 exactly (`BLOOD_VERSION` in the workflow): the language still changes at each release. `blood guide` is its manual.
+The BLOOD version of `toolchain.env` exactly: the language still changes at each release. `blood guide` is its manual.
 
 - `blood check`, `blood lint`, `blood test`: run all three before a push.
 - `blood build display.main -o solidping-display`. On Linux with `BLOOD_CC=clang-19` and the libraries of `README.md`.
 - Try it on a server in test mode: `SOLIDPING_URL=http://localhost:4000 SOLIDPING_TOKEN=pat_... ./solidping-display`.
+
+## Versions and releases
+
+- `toolchain.env` holds the BLOOD and wgpu-native versions, with checksums. Renovate updates them, and the `lock` job of
+  `ci.yml` then writes `package.lock` on its branch, `renovate/blood`. A red BLOOD PR needs code changes: read
+  `share/migrations/UPGRADE.md` of the new BLOOD, fix the code on that branch, and try the window and a TLS server before the merge.
+- `.github/workflows/build.yml` builds every platform, for CI and for releases.
+- Releasing: merge the `chore(release): vX.Y.Z` PR of release-please. Never set the version by hand.
+  Every program in use installs that version within a day, so try it on a real desktop first.
+- `UPDATE_KEY` (repository secret, and gopass `github/desktop-display-blood-exp/update-key`) signs the releases. Its public half is in
+  `update.blood`: with another key, the programs in use refuse every update.
