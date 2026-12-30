@@ -1,4 +1,6 @@
 #import <AppKit/AppKit.h>
+#import <UserNotifications/UserNotifications.h>
+#include <stdatomic.h>
 #include "tray.h"
 
 @interface SolidPingTray : NSObject
@@ -24,6 +26,22 @@
 @end
 
 static SolidPingTray *tray;
+static atomic_bool muted;
+
+// At the start, so that the first outage does not wait for an answer.
+static void ask_for_notifications(void) {
+    // Outside an application, asking ends the program.
+    if (!NSBundle.mainBundle.bundleIdentifier) return;
+    UNAuthorizationOptions what = UNAuthorizationOptionAlert | UNAuthorizationOptionSound | UNAuthorizationOptionBadge;
+    [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:what
+                                                                      completionHandler:^(BOOL granted, NSError *error) {
+        if (granted || !error) return;
+        [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *now) {
+            // Still undecided: nobody was asked. A user who said no is not told again.
+            if (now.authorizationStatus == UNAuthorizationStatusNotDetermined) atomic_store(&muted, true);
+        }];
+    }];
+}
 
 void solidping_tray_start(void) {
     @autoreleasepool {
@@ -40,6 +58,7 @@ void solidping_tray_start(void) {
         tray.item.menu = menu;
         [NSNotificationCenter.defaultCenter addObserver:tray selector:@selector(active:)
                                                    name:NSApplicationDidBecomeActiveNotification object:nil];
+        ask_for_notifications();
     }
 }
 
@@ -93,3 +112,5 @@ void solidping_tray_hidden(void) {
     // The application before this one becomes active again, and a click in the Dock is then seen by `active:`.
     [NSApp hide:nil];
 }
+
+uint32_t solidping_tray_muted(void) { return atomic_load(&muted); }

@@ -23,3 +23,5 @@ void solidping_tray_show(uint32_t glance, uint32_t count, const uint8_t *text, s
 uint32_t solidping_tray_poll(uint64_t host);
 // The window was hidden.
 void solidping_tray_hidden(void);
+// Whether macOS refuses the notifications of this application, wherever the user would allow them. Always 0 on Linux.
+uint32_t solidping_tray_muted(void);

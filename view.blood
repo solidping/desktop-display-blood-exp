@@ -30,6 +30,8 @@ pub struct Face {
     /// Closed means hidden while the tray has an icon to open it again.
     pub visible: bool = true
     pub has_tray: bool = false
+    /// macOS refuses the notifications without asking the user.
+    pub muted: bool = false
     /// Asked by the user, taken by the main loop.
     pub out: Vec<Command> = []
 }
@@ -134,6 +136,7 @@ pub fn draw(f: Face, mut v: ui.View<Msg>) {
         } else {
             top_bar(f, mut v)
             update_bar(f, mut v)
+            muted_bar(f, mut v)
             board(f, mut v)
         }
     }
@@ -181,6 +184,15 @@ priv fn update_bar(f: Face, mut v: ui.View<Msg>) {
         symbol(mut v, "i", "arrow.clockwise", 14.0, PRIMARY)
         put_line(mut v, "text", text, 13.0, ui.FACE_MEDIUM, FG)
         button(mut v, "do", label, .Secondary, false, false, move msg)
+    }
+}
+
+priv fn muted_bar(f: Face, mut v: ui.View<Msg>) {
+    if !f.muted { return }
+    let bar = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 8.0) })
+    v.row("muted", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
+        symbol(mut v, "i", "exclamationmark.triangle", 14.0, WARN)
+        put_line(mut v, "text", "No notifications from this folder: move the program to your Applications", 13.0, ui.FACE_MEDIUM, FG)
     }
 }
 

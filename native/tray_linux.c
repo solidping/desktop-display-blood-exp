@@ -485,3 +485,5 @@ uint32_t solidping_tray_poll(uint64_t host) {
 }
 
 void solidping_tray_hidden(void) {}
+
+uint32_t solidping_tray_muted(void) { return 0; }

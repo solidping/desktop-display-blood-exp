@@ -8,7 +8,7 @@ Package {
         macos: Link {
             c_sources: ["native/tray_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
-            frameworks: ["AppKit"]
+            frameworks: ["AppKit", "UserNotifications"]
         }
         linux: Link {
             c_sources: ["native/tray_linux.c"]

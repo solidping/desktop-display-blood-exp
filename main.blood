@@ -77,6 +77,10 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
             _ => ()
         }
         face.has_tray = TraySys.is_there() != 0
+        if !face.muted && TraySys.muted() != 0 {
+            face.muted = true
+            r.invalidate(ui.app.MAIN)
+        }
         // Without an icon, nothing could open the window again.
         if !face.has_tray { face.visible = true }
         if std.os.target() is .MacOs { open_clicked(mut face) }

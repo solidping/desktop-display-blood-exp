@@ -34,6 +34,7 @@ Each [release](https://github.com/solidping/desktop-display-blood-exp/releases/l
 | Linux, arm64 | `solidping-display-linux-arm64.tar.gz` |
 
 On Linux, unpack it and run `./solidping-display`. On macOS, unpack it and move `SolidPing Display` to your Applications.
+macOS then asks whether it may send notifications: it never does so for a program in a temporary folder.
 It is not signed by Apple: if you downloaded it with a browser, macOS refuses to open it until you run
 `xattr -dr com.apple.quarantine "/Applications/SolidPing Display.app"`.
 
