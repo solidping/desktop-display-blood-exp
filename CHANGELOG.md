@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* **Settings under the top bar:** the state, the organization, the last contact and Dashboard stay in sight while Settings is open, and Back takes the place of the Settings button. Showing or hiding the last contact is visible at once in the bar ([#14](https://github.com/solidping/desktop-display-blood-exp/issues/14)) ([8e09844](https://github.com/solidping/desktop-display-blood-exp/commit/8e098445609408a860d937145dba2830656ef539))
+* **Sign out:** the button is now next to the server you are signed in to, at the top of Settings ([#14](https://github.com/solidping/desktop-display-blood-exp/issues/14)) ([8e09844](https://github.com/solidping/desktop-display-blood-exp/commit/8e098445609408a860d937145dba2830656ef539))
+
 ## [0.3.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.2.0...v0.3.0) (2026-12-30)
 
 
