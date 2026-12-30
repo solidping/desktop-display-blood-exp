@@ -27,8 +27,16 @@ server is heard, a colour always with an icon and a word, incidents above failin
 
 ## Commands
 
-BLOOD 0.0.26 exactly (`BLOOD_VERSION` in the workflow): the language still changes at each release. `blood guide` is its manual.
+The BLOOD version of `toolchain.env` exactly: the language still changes at each release. `blood guide` is its manual.
 
 - `blood check`, `blood lint`, `blood test`: run all three before a push.
 - `blood build display.main -o solidping-display`. On Linux with `BLOOD_CC=clang-19` and the libraries of `README.md`.
 - Try it on a server in test mode: `SOLIDPING_URL=http://localhost:4000 SOLIDPING_TOKEN=pat_... ./solidping-display`.
+
+## Versions and releases
+
+- `toolchain.env` holds the BLOOD and wgpu-native versions, with checksums. Renovate updates them, and the `lock` job of
+  `ci.yml` then writes `package.lock` on its branch, `renovate/blood`. A red BLOOD PR needs code changes: read
+  `share/migrations/UPGRADE.md` of the new BLOOD, fix the code on that branch, and try the window and a TLS server before the merge.
+- `.github/workflows/build.yml` builds every platform, for CI and for releases.
+- Releasing: merge the `chore(release): vX.Y.Z` PR of release-please. Never set the version by hand.
