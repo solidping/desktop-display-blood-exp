@@ -10,6 +10,7 @@ pub extern service TraySys {
     fn poll(host: u64) -> u32 = "solidping_tray_poll"
     fn hidden() = "solidping_tray_hidden"
     fn muted() -> u32 = "solidping_tray_muted"
+    fn unused_ms() -> u64 = "solidping_tray_unused_ms"
 }
 
 /// What the user chose in the tray, as in `native/tray.h`.

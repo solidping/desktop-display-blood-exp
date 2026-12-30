@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define ITEM_PATH "/StatusNotifierItem"
@@ -24,6 +25,8 @@ static bool running;
 static atomic_bool stopping, there;
 static atomic_uint chosen;
 static atomic_ullong window;
+static atomic_bool wants_unused;
+static atomic_ullong unused_ms;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { uint32_t glance, count; char text[256]; } shown = {.text = "SolidPing"}; // under `lock`
@@ -409,6 +412,32 @@ static void signal_out(DBusConnection *c, const char *path, const char *iface, c
     dbus_message_unref(m);
 }
 
+// Since the last input, from GNOME or from KDE on X11. The other desktops do not say it.
+static uint64_t ask_unused(DBusConnection *c) {
+    static const char *const ASK[][4] = {
+        {"org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor", "GetIdletime"},
+        {"org.kde.screensaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetSessionIdleTime"},
+    };
+    for (size_t i = 0; i < sizeof ASK / sizeof *ASK; i++) {
+        DBusMessage *m = dbus_message_new_method_call(ASK[i][0], ASK[i][1], ASK[i][2], ASK[i][3]);
+        dbus_message_set_auto_start(m, FALSE);
+        DBusMessage *r = dbus_connection_send_with_reply_and_block(c, m, 2000, NULL);
+        dbus_message_unref(m);
+        dbus_uint64_t ms = 0;
+        Iter it;
+        if (r && dbus_message_iter_init(r, &it)) {
+            int type = dbus_message_iter_get_arg_type(&it);
+            dbus_uint32_t small = 0;
+            if (type == DBUS_TYPE_UINT64) dbus_message_iter_get_basic(&it, &ms);
+            if (type == DBUS_TYPE_UINT32) dbus_message_iter_get_basic(&it, &small);
+            if (small) ms = small;
+        }
+        if (r) dbus_message_unref(r);
+        if (ms) return ms;
+    }
+    return 0;
+}
+
 static void *serve(void *arg) {
     (void)arg;
     DBusConnection *c = dbus_bus_get_private(DBUS_BUS_SESSION, NULL);
@@ -421,6 +450,7 @@ static void *serve(void *arg) {
     dbus_bus_add_match(c, "type='signal',interface='" WATCHER "'", NULL);
     set_there(announce(c, name));
     unsigned sent = atomic_load(&revision);
+    time_t asked = 0;
     while (!atomic_load(&stopping) && dbus_connection_read_write(c, 250)) {
         bool again = false;
         for (DBusMessage *m; (m = dbus_connection_pop_message(c)); dbus_message_unref(m)) {
@@ -436,6 +466,10 @@ static void *serve(void *arg) {
             }
         }
         if (again) set_there(announce(c, name));
+        if (atomic_load(&wants_unused) && time(NULL) - asked >= 5) {
+            asked = time(NULL);
+            atomic_store(&unused_ms, ask_unused(c));
+        }
         unsigned now = atomic_load(&revision);
         if (now != sent) {
             sent = now;
@@ -487,3 +521,8 @@ uint32_t solidping_tray_poll(uint64_t host) {
 void solidping_tray_hidden(void) {}
 
 uint32_t solidping_tray_muted(void) { return 0; }
+
+uint64_t solidping_tray_unused_ms(void) {
+    atomic_store(&wants_unused, true); // the thread of the tray asks, from now on
+    return atomic_load(&unused_ms);
+}

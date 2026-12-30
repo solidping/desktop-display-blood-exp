@@ -47,6 +47,12 @@ pub struct World {
     /// Incidents whose acknowledgement is on its way.
     pub busy: Vec<str> = []
     pub update: Update = Update.None
+    pub search: Search = Search.NotYet
+    /// In hours, 0 for only when the user asks.
+    pub update_every_h: u64 = DEFAULT_EVERY_H
+    pub update_asked: bool = false
+    /// Why this program never updates itself.
+    pub no_updates: str = ""
     /// Close, and start the new version.
     pub restart: bool = false
 }
@@ -111,4 +117,27 @@ pub fn World.switch_account(mut s: World, move account: Account) {
     s.alerts = []
     s.busy = []
     s.version += 1
+}
+
+/// What the version that starts by itself takes over from the one it replaces, as JSON after `--resume`.
+@derive(std.Json, Eq, Show)
+pub struct Resume {
+    pub visible: bool
+    pub width: f32
+    pub height: f32
+    /// So that an incident that opens during the restart still alerts.
+    pub server: str
+    pub seen: i64
+    pub known: Vec<i64>
+}
+
+pub fn read_resume(args: [str]) -> Option<Resume> {
+    for n in 0..args.len() {
+        if args[n] != "--resume" || n + 1 == args.len() { continue }
+        let r = try { std.json.decode<Resume>(args[n + 1])? } catch { std.json.Bad { .. } => return .None }
+        // Never a window too small to use, or as large as a mistake.
+        if !(r.width >= 320.0 && r.width <= 16_000.0 && r.height >= 240.0 && r.height <= 16_000.0) { r.width = 760.0; r.height = 640.0 }
+        return .Some(move r)
+    }
+    .None
 }

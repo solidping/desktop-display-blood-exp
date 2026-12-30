@@ -3,6 +3,9 @@ namespace display
 
 pub const VERSION: str = "0.1.1" // x-release-please-version
 
+/// How long the icon of the tray may take to appear.
+const ICON_NS: u64 = 10_000_000_000
+
 /// Does what the window asked for. What takes time goes to the action task.
 priv fn dispatch(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Channel<Command>, move c: Command) needs { WakeSys } {
     match c {
@@ -10,6 +13,8 @@ priv fn dispatch(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.C
         .CancelSignIn => { update(w, |mut s| { s.sign_in = .Idle; s.epoch += 1; s.version += 1 }); return }
         .Restart => { update(w, |mut s| { s.restart = true; s.quit = true }); return }
         .Quit => { update(w, |mut s| { s.quit = true }); return }
+        .SetFrequency(every_h) => { update(w, |mut s| { s.update_every_h = every_h; s.version += 1 }); return }
+        .UpdateNow => { update(w, |mut s| { s.update_asked = true; s.version += 1 }); return }
         .SignIn { .. } => update(w, |mut s| { s.sign_in = .Starting; s.epoch += 1; s.version += 1 })
         .Acknowledge { uid, .. } => update(w, |mut s| { s.busy.push(uid.clone()); s.version += 1 })
         .Open(_) | .Notify(_) => ()
@@ -41,11 +46,18 @@ priv fn open_clicked(mut f: Face) needs { ui.desktop.Host } {
     if clicked is .Some(uid) { on_message(mut f, .OpenIncident(uid)) }
 }
 
-/// The window, until the user quits.
-priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Channel<Command>, server: str)
+/// The window, until the user quits. Returns what a new version needs to go on from here.
+priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Channel<Command>, server: str, from: Option<Resume>) -> Resume
     needs { ui.WindowHost, ui.desktop.Host, WakeSys, TraySys, std.sys.Clock, std.sys.Env, std.sys.Fs, std.os.Libc, std.sys.Stdio } {
-    let face = Face {}
+    let state = if from is .Some(r) { r.clone() } else {
+        Resume { visible: true, width: 760.0, height: 640.0, server: "", seen: -1, known: [] }
+    }
+    let size = ui.Size { w: state.width, h: state.height }
+    let face = Face { visible: state.visible }
     face.server.set(server)
+    // The icon of a program that starts closed needs a moment to appear.
+    let icon_by = std.sys.Clock.now() + ICON_NS
+    let frequency = std.sync.Shared.with_mutex<World, u64>(w, |mut s| s.update_every_h)
     let drawn: Option<u64> = .None
     let saved_epoch: u64 = 0
     let saved = Account {}
@@ -60,7 +72,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
     while r.next(mut face,
         |f, mut sh| {
             sh.window_with(ui.app.MAIN, "SolidPing Display", ui.app.WindowSpec {
-                kind: .Standard { initial_size: ui.Size { w: 760.0, h: 640.0 }, visible: f.visible, close: .Ask }
+                kind: .Standard { initial_size: size, visible: f.visible, close: .Ask }
             })
             sh.on_close(.CloseWindow)
             sh.every("tick", std.time.seconds(5), .Tick)
@@ -68,12 +80,12 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
         |_, f, mut v| draw(f, mut v),
         |mut f, move msg, mut _cmds| on_message(mut f, move msg)) {
         for c in std.mem.replace(mut face.out, []) { dispatch(w, commands, c.clone()) }
-        if std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.quit) { return }
+        if std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.quit) { break }
         face.now = std.sys.Clock.wall().ns / 1_000_000_000
         let window = r.window_handle(ui.app.MAIN)
         match TraySys.poll(window) {
             TRAY_OPEN => face.visible = true
-            TRAY_QUIT => return
+            TRAY_QUIT => break
             _ => ()
         }
         face.has_tray = TraySys.is_there() != 0
@@ -82,7 +94,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
             r.invalidate(ui.app.MAIN)
         }
         // Without an icon, nothing could open the window again.
-        if !face.has_tray { face.visible = true }
+        if !face.has_tray && std.sys.Clock.now() > icon_by { face.visible = true }
         if std.os.target() is .MacOs { open_clicked(mut face) }
         if face.visible != shown {
             shown = face.visible
@@ -103,8 +115,12 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
                 saved_epoch = world.epoch
                 saved = world.account.clone()
                 if settings_dir() is .Some(dir) {
-                    let _ = write_settings(dir, Saved { server: saved.server.clone(), token: saved.token.clone() })
+                    write_account(dir, saved.server, saved.token)
                 }
+            }
+            if world.update_every_h != frequency {
+                frequency = world.update_every_h
+                if settings_dir() is .Some(dir) { write_frequency(dir, frequency) }
             }
             let waiting = world.board.unacknowledged()
             if waiting != badge {
@@ -129,22 +145,40 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
             TraySys.show(now.0, now.1.to_u32(), std.bytes.of_str(now.2).view_of())
             told = .Some(move now)
         }
+        if face.visible && r.window(ui.app.MAIN) is .Some(info) && info.w > 0.0 {
+            state.width = info.w
+            state.height = info.h
+        }
+        if face.world.update is .Installed(_) && may_restart(face.world, !face.visible, TraySys.unused_ms()) {
+            dispatch(w, commands, .Restart)
+        }
     }
+    state.visible = face.visible
+    std.sync.Shared.with_mutex<World, ()>(w, |mut s| {
+        state.server = s.account.server.clone()
+        state.seen = s.seen
+        state.known = s.known.clone()
+    })
+    state
 }
 
-/// Until the user closes the window. True when a new version has to start then.
-priv fn run(saved: Saved, program: str) -> bool
+/// Until the user closes the window. What a new version takes over, when one has to start then.
+priv fn run(saved: Saved, program: str, from: Option<Resume>) -> Option<Resume>
     needs { ui.WindowHost, ui.desktop.Host, WakeSys, TraySys, http.Client, http.HostLookup, std.tasks.Tasks, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, tls.Tls } {
     let w = std.sync.Shared.new_mutex<World>(World {
         account: Account { server: saved.server.clone(), token: saved.token.clone(), org: "" }
+        update_every_h: saved.update_every_h, no_updates: no_updates(program)
     })
+    if from is .Some(r) && r.server == saved.server {
+        std.sync.Shared.with_mutex<World, ()>(w, |mut s| { s.seen = r.seen; s.known = r.known.clone() })
+    }
     let commands = std.sync.Channel.new<Command>(64)
-    let replaced = if updates_itself() { program.clone() } else { "" }
+    let end: Option<Resume> = .None
     scope {
         let link = fork { link_task(w) }
         let actions = fork { action_task(w, commands) }
-        let updates = fork { update_task(w, replaced) }
-        show(w, commands, saved.server)
+        let updates = fork { update_task(w, program) }
+        end = .Some(show(w, commands, saved.server, from))
         std.sync.Shared.with_mutex<World, ()>(w, |mut s| { s.quit = true; s.window = 0; s.epoch += 1 })
         commands.close()
         std.tasks.Task.cancel(link)
@@ -154,14 +188,15 @@ priv fn run(saved: Saved, program: str) -> bool
     let _ = std.sync.Channel.into_vec(move commands)
     let restart = std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.restart)
     std.sync.Shared.release_mutex(move w)
-    restart
+    if restart { end } else { .None }
 }
 
 /// Starts the new version in place of this one.
-priv fn start_again(program: str) needs { std.sys.Process, std.sys.ProcSys, std.sys.Env } fails { std.sys.IoError, std.os.Errno } {
-    if !(std.os.target() is .MacOs) { std.sys.exec_replace(program, [program.clone()], std.sys.Env.snapshot())? }
+priv fn start_again(program: str, state: Resume) needs { std.sys.Process, std.sys.ProcSys, std.sys.Env } fails { std.sys.IoError, std.os.Errno } {
+    let args: Vec<str> = [program.clone(), "--resume", std.json.encode(state)]
+    if !(std.os.target() is .MacOs) { std.sys.exec_replace(program, args, std.sys.Env.snapshot())? }
     // The menu bar of macOS refuses an icon to a process that became another program: it needs a new process.
-    let child = std.sys.spawn_io(std.sys.command(program), std.sys.SpawnOptions {
+    let child = std.sys.spawn_io(std.sys.argv_command(args), std.sys.SpawnOptions {
         stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: true, reset_sigpipe: true, detached: true
     })?
     match std.sys.IoChild.detach(move child) {
@@ -187,10 +222,15 @@ pub fn main() -> u8 {
                     try { std.sys.Stdio.write_out("SolidPing Display $VERSION\n")? } catch { _ => { std.sys.Stdio.eprintln("The version cannot be printed"); return 1 } }
                     return 0
                 }
+                // The version that this one replaces asks it, before it leaves.
+                if std.os.args().contains("--check-updates") {
+                    try { let _ = last_release()? } catch { _ => { std.sys.Stdio.eprintln("No answer from the update site"); return 1 } }
+                    return 0
+                }
                 // Now: Linux names a program that was replaced differently.
                 let program = try { std.sys.Process.self_path()? } catch { _ => { std.sys.Stdio.eprintln("No updates: the program cannot find itself"); "" } }
-                if run(read_settings(), program) {
-                    try { start_again(program)? } catch {
+                if run(read_settings(), program, read_resume(std.os.args())) is .Some(state) {
+                    try { start_again(program, state)? } catch {
                         _ => { std.sys.Stdio.eprintln("The new version did not start"); return 1 }
                     }
                 }

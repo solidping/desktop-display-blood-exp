@@ -46,10 +46,21 @@ shows them: KDE, Xfce, Cinnamon and others do, GNOME needs the AppIndicator exte
 
 ![Version 0.2.0 is installed, with a Restart button](docs/update.png)
 
-The program of a release updates itself: a minute after it starts, then once a day, it looks for a newer release and puts
-it in its own place. The window then offers to restart; otherwise the new version runs the next time you start it. It
-only installs what the release key signed, for your platform and with a higher version, and only after the new program ran
-once on your computer.
+The program of a release updates itself. A minute after it starts, then every 24 hours, it looks for a newer release and
+puts it in its own place. The new version starts by itself, with the window as it was:
+
+- at once when the window is closed and only the tray icon is there;
+- otherwise when nobody has touched the computer for 10 minutes. macOS says it, and on Linux GNOME and KDE on X11. On
+  another desktop the window offers to restart until you do, or until you close it.
+
+![The settings, with the version and how often to look for a new one](docs/settings.png)
+
+Settings shows the version that runs and sets how often to look: every hour, 6, 12, 24, 48 or 96 hours, up to a quarter
+longer so that all displays do not ask at the same time, or only when you ask (Manual). "Update now" looks at once, and
+restarts on the new version.
+
+It only installs what the release key signed, for your platform and with a higher version, and only after the new program
+ran once on your computer and found the update site itself. Otherwise the version you have stays.
 
 `SOLIDPING_DISPLAY_UPDATE=off` turns this off. When you renamed the program or cannot write to its folder, the window only
 tells you that there is a new version. A program that you built yourself never updates itself.

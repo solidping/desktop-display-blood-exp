@@ -13,8 +13,13 @@ const RELEASES: str = "https://github.com/solidping/desktop-display-blood-exp/re
 const PROGRAM: str = "solidping-display"
 
 const FIRST_CHECK_S: u64 = 60
-const DAY_S: u64 = 86_400
-const RETRY_S: u64 = 3_600
+const HOUR_S: u64 = 3_600
+const RETRY_S: u64 = HOUR_S
+/// The new version starts by itself once nobody used the computer for this long.
+const UNUSED_MS: u64 = 600_000
+/// How often the program looks for updates, in hours. 0: only when the user asks.
+pub const FREQUENCIES: [u64; 7] = [0, 1, 6, 12, 24, 48, 96]
+pub const DEFAULT_EVERY_H: u64 = 24
 const ARCHIVE_MAX: u64 = 134_217_728
 
 @derive(std.Json, Eq)
@@ -30,9 +35,15 @@ pub enum Update {
     Available(str)
 }
 
+/// How the last look for an update went.
+@derive(Eq, Show)
+pub enum Search { NotYet, Looking, Latest, NoAnswer, Refused(str) }
+
 pub enum UpdateError {
-    /// The network, the disk or a bad file: try again later.
-    Failed(str)
+    /// No answer that can be used: try again later.
+    NoAnswer(str)
+    /// This version could not be installed, and why.
+    Refused(str, str)
     /// The folder of the program belongs to someone else.
     ReadOnly(str)
 }
@@ -79,9 +90,9 @@ priv fn download(name: str, most: u64) -> Vec<u8> needs { http.Client } fails { 
         .with_timeout(http.ClientTimeout { connect_ms: 10_000, headers_ms: 30_000, total_ms: 600_000, idle_ms: 30_000 })
         .with_max_response_bytes(most)
     let answer = try { http.execute_with_redirects(r, http.RedirectConfig {})? } catch {
-        _ => fail UpdateError.Failed("$name cannot be downloaded")
+        _ => fail UpdateError.NoAnswer("$name cannot be downloaded")
     }
-    if answer.status != 200 { fail UpdateError.Failed("$name: HTTP ${answer.status}") }
+    if answer.status != 200 { fail UpdateError.NoAnswer("$name: HTTP ${answer.status}") }
     let out: Vec<u8> = []
     out.push_bytes(answer.bytes())
     out
@@ -103,7 +114,11 @@ priv fn replace(folder: str, dir: str, version: str, archive: Vec<u8>)
         let ask = std.sys.command("$dir/${inside()}")
         std.sys.arg(mut ask, "--version")
         let said = std.sys.Process.run(ask)?
-        if said.stdout.trim() != "SolidPing Display $version" { fail UpdateError.Failed("The new program is not $version") }
+        if said.stdout.trim() != "SolidPing Display $version" { fail UpdateError.Refused(version.clone(), "The new program is not $version") }
+        // And find the next update itself: otherwise it would stay here for good.
+        let next = std.sys.command("$dir/${inside()}")
+        std.sys.arg(mut next, "--check-updates")
+        let _ = std.sys.Process.run(next)?
         // A program that runs keeps its old file. A folder, as on macOS, cannot be renamed over another one.
         if std.os.target() is .MacOs { std.sys.Fs.rename("$folder/${item()}", "$dir/old")? }
         try { std.sys.Fs.rename("$dir/${item()}", "$folder/${item()}")? } catch {
@@ -113,8 +128,8 @@ priv fn replace(folder: str, dir: str, version: str, archive: Vec<u8>)
             }
         }
     } catch {
-        std.sys.IoError { .. } => fail UpdateError.Failed("The new program does not run here or cannot be written")
-        std.sys.Nonzero { .. } => fail UpdateError.Failed("The new program does not run here")
+        std.sys.IoError { .. } => fail UpdateError.Refused(version.clone(), "The new program does not run here or cannot be written")
+        std.sys.Nonzero { .. } => fail UpdateError.Refused(version.clone(), "The new program does not run here or finds no updates")
         e => fail e
     }
 }
@@ -129,48 +144,89 @@ priv fn install(program: str, r: Release)
     try { std.sys.Fs.make_dir_all(dir)? } catch { _ => fail UpdateError.ReadOnly(r.version.clone()) }
     defer { try { std.sys.Fs.remove_tree(dir)? } catch { _ => std.sys.Stdio.eprintln("$dir cannot be removed") } }
     let archive = download("$PROGRAM-$PLATFORM.tar.gz", ARCHIVE_MAX)?
-    if std.enc.hex_32(std.crypto.sha256(archive.view_of())) != r.sha256 { fail UpdateError.Failed("The archive is not the signed one") }
+    if std.enc.hex_32(std.crypto.sha256(archive.view_of())) != r.sha256 { fail UpdateError.Refused(r.version.clone(), "The archive is not the signed one") }
     replace(folder, dir, r.version, archive)?
+}
+
+/// The last release, signed for this platform.
+pub fn last_release() -> Release needs { http.Client } fails { UpdateError } {
+    let text = download("update-$PLATFORM.json", 65_536)?
+    let r = try { std.json.decode<Release>(std.text.from_utf8_lossy(text.view_of()))? } catch {
+        _ => fail UpdateError.NoAnswer("The description of the release cannot be read")
+    }
+    if !is_signed(r, PLATFORM, UPDATE_KEY) { fail UpdateError.NoAnswer("The release is not signed with the right key") }
+    r
 }
 
 /// Installs the last release when it is newer than `than`, and returns its version.
 priv fn check(program: str, than: str) -> Option<str>
     needs { http.Client, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { UpdateError } {
-    let text = download("update-$PLATFORM.json", 65_536)?
-    let r = try { std.json.decode<Release>(std.text.from_utf8_lossy(text.view_of()))? } catch {
-        _ => fail UpdateError.Failed("The description of the release cannot be read")
-    }
+    let r = last_release()?
     if !is_newer(r.version, than) { return .None }
-    if !is_signed(r, PLATFORM, UPDATE_KEY) { fail UpdateError.Failed("The release is not signed with the right key") }
     install(program, r)?
     .Some(r.version.clone())
 }
 
-pub fn updates_itself() -> bool needs { std.sys.Env } {
-    !PLATFORM.is_empty() && std.sys.Env.var_non_empty("SOLIDPING_DISPLAY_UPDATE") != .Some("off")
+/// Why this program never updates itself, or nothing when it does.
+pub fn no_updates(program: str) -> str needs { std.sys.Env } {
+    if PLATFORM.is_empty() { return "This build does not update itself. Install a new version by hand." }
+    if std.sys.Env.var_non_empty("SOLIDPING_DISPLAY_UPDATE") == .Some("off") { return "SOLIDPING_DISPLAY_UPDATE turns the updates off." }
+    if program.is_empty() { return "This program cannot find its own file, so it cannot update itself." }
+    ""
 }
 
-/// The task itself: a minute after the start, then each day. Without a program to replace, it does nothing.
+/// Whether the installed version starts now. `closed`: only the tray shows the program. `unused_ms`: since somebody
+/// touched the computer, 0 when nothing says it.
+pub fn may_restart(w: World, closed: bool, unused_ms: u64) -> bool {
+    if !(w.update is .Installed(_)) || !(w.sign_in is .Idle | .Failed(_)) { return false }
+    // Whoever asked for the update waits for it. Otherwise no window may appear or vanish in front of somebody.
+    w.update_asked || (w.update_every_h != 0 && (closed || unused_ms >= UNUSED_MS))
+}
+
+/// Until the next look. False when the program quits. Reads the frequency all along: a new choice counts at once.
+priv fn wait(w: std.sync.Shared<std.sync.Mutex<World>>, fixed_s: u64) -> bool needs { std.sys.Clock } {
+    let start = std.sys.Clock.now()
+    // Up to a quarter longer: many programs start at the same instant after a power cut.
+    let extra = start / 1_000 % 1_000
+    loop {
+        let (quit, asked, every_h) = std.sync.Shared.with_mutex<World, (bool, bool, u64)>(w, |mut s| (s.quit, s.update_asked, s.update_every_h))
+        if quit { return false }
+        if asked { return true }
+        let least_s = if fixed_s > 0 { fixed_s } else { every_h * HOUR_S }
+        if every_h != 0 && std.sys.Clock.now() - start >= least_s * (1_000_000_000 + 250_000 * extra) { return true }
+        std.sys.Clock.sleep(std.time.millis(200))
+    }
+}
+
+/// The task itself: a minute after the start, then as often as the user chose, and when the user asks.
 pub fn update_task(w: std.sync.Shared<std.sync.Mutex<World>>, program: str)
     needs { http.Client, WakeSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    if program.is_empty() { return }
+    if std.sync.Shared.with_mutex<World, bool>(w, |mut s| !s.no_updates.is_empty()) { return }
     let current = VERSION
-    let wait = FIRST_CHECK_S
-    loop {
-        let until = std.sys.Clock.now() + wait * 1_000_000_000
-        while std.sys.Clock.now() < until {
-            if std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.quit) { return }
-            std.sys.Clock.sleep(std.time.millis(200))
-        }
-        wait = DAY_S
+    let next_s = FIRST_CHECK_S
+    while wait(w, next_s) {
+        update(w, |mut s| { s.search = .Looking; s.version += 1 })
+        next_s = 0
+        let found: Update = .None
+        let search: Search = .Latest
         try {
             if check(program, current)? is .Some(version) {
                 current = version.clone()
-                update(w, |mut s| { s.update = .Installed(version.clone()); s.version += 1 })
+                found = .Installed(version)
             }
         } catch {
-            UpdateError.ReadOnly(version) => update(w, |mut s| { s.update = .Available(version.clone()); s.version += 1 })
-            UpdateError.Failed(why) => { std.sys.Stdio.eprintln("Update: $why"); wait = RETRY_S }
+            UpdateError.ReadOnly(version) => found = .Available(version)
+            UpdateError.Refused(version, why) => { std.sys.Stdio.eprintln("Update: $why"); search = .Refused(version); next_s = RETRY_S }
+            UpdateError.NoAnswer(why) => { std.sys.Stdio.eprintln("Update: $why"); search = .NoAnswer; next_s = RETRY_S }
         }
+        update(w, |mut s| {
+            if !(found is .None) { s.update = found.clone() }
+            s.search = search.clone()
+            // Kept for an installed version: it then starts at once.
+            if !(s.update is .Installed(_)) { s.update_asked = false }
+            s.version += 1
+        })
+        // Nothing left to ask: only the start of the new version ends this.
+        if std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.update_asked) { return }
     }
 }

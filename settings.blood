@@ -7,7 +7,11 @@ pub const DEFAULT_SERVER: str = "https://solidping.io"
 priv const FILE: str = "config.json"
 
 @derive(std.Json, Eq)
-pub struct Saved { pub server: str, pub token: str }
+pub struct Saved {
+    pub server: str
+    pub token: str
+    pub update_every_h: u64 = DEFAULT_EVERY_H
+}
 
 /// The settings folder, or nothing without a home folder.
 pub fn settings_dir() -> Option<str> needs { std.sys.Env } {
@@ -19,37 +23,44 @@ pub fn settings_dir() -> Option<str> needs { std.sys.Env } {
 }
 
 /// A missing or damaged file counts as no account.
-pub fn read_settings() -> Saved needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+priv fn read_file(dir: str) -> Saved needs { std.sys.Fs, std.sys.Stdio } {
     let saved = Saved { server: DEFAULT_SERVER, token: "" }
-    if settings_dir() is .Some(dir) {
-        // The reason is left out of both messages: it could quote the token.
-        try {
-            if std.sys.Fs.exists("$dir/$FILE")? {
-                let text = std.sys.Fs.read_text("$dir/$FILE")?
-                saved = try { std.json.decode<Saved>(text)? } catch {
-                    _ => { std.sys.Stdio.eprintln("$dir/$FILE is damaged: sign in again"); saved.clone() }
-                }
+    // The reason is left out of both messages: it could quote the token.
+    try {
+        if std.sys.Fs.exists("$dir/$FILE")? {
+            let text = std.sys.Fs.read_text("$dir/$FILE")?
+            saved = try { std.json.decode<Saved>(text)? } catch {
+                _ => { std.sys.Stdio.eprintln("$dir/$FILE is damaged: sign in again"); saved.clone() }
             }
-        } catch { _ => std.sys.Stdio.eprintln("$dir/$FILE cannot be read") }
-    }
+        }
+    } catch { _ => std.sys.Stdio.eprintln("$dir/$FILE cannot be read") }
+    for h in FREQUENCIES { if h == saved.update_every_h { return saved } }
+    saved.update_every_h = DEFAULT_EVERY_H
+    saved
+}
+
+pub fn read_settings() -> Saved needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let saved = if settings_dir() is .Some(dir) { read_file(dir) } else { Saved { server: DEFAULT_SERVER, token: "" } }
     if std.sys.Env.var_non_empty("SOLIDPING_URL") is .Some(url) { saved.server = normalize_server(url) }
     if std.sys.Env.var_non_empty("SOLIDPING_TOKEN") is .Some(token) { saved.token = token.clone() }
     saved
 }
 
-/// Keeps the account. Says why when it cannot.
-pub fn write_settings(dir: str, saved: Saved) -> Option<str> needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+/// Keeps the account, and leaves the rest as it is.
+pub fn write_account(dir: str, server: str, token: str) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    write_file(dir, Saved { server: server.clone(), token: token.clone(), ..read_file(dir) })
+}
+
+/// Keeps how often to look for updates, and leaves the account of the file as it is: another one may come from the environment.
+pub fn write_frequency(dir: str, every_h: u64) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    write_file(dir, Saved { update_every_h: every_h, ..read_file(dir) })
+}
+
+priv fn write_file(dir: str, saved: Saved) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     try {
         if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
         let text = std.json.encode(saved)
         // Mode 0600, through a new file that takes the place of the old one.
         std.os.save_atomic("$dir/$FILE", std.bytes.of_str(text).view_of())?
-        .None
-    } catch {
-        _ => {
-            let why = "The settings cannot be written in $dir"
-            std.sys.Stdio.eprintln(why)
-            .Some(why)
-        }
-    }
+    } catch { _ => std.sys.Stdio.eprintln("The settings cannot be written in $dir") }
 }

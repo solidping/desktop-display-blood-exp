@@ -114,3 +114,8 @@ void solidping_tray_hidden(void) {
 }
 
 uint32_t solidping_tray_muted(void) { return atomic_load(&muted); }
+
+uint64_t solidping_tray_unused_ms(void) {
+    double s = CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType);
+    return s > 0 ? (uint64_t)(s * 1000) : 0;
+}
