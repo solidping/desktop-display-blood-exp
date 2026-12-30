@@ -1,0 +1,123 @@
+namespace display
+
+priv fn incident(number: i64, acknowledged: i64) -> Incident {
+    Incident { uid: "i$number", number, kind: .Down, name: "Acme website", place: "Paris", reason: "timeout", started: 100, acknowledged }
+}
+
+priv fn with_incidents(move list: Vec<Incident>) -> Board {
+    let n = list.len()
+    Board { incidents: move list, incidents_total: n }
+}
+
+test "the first board is only a starting point for the alerts" {
+    let w = World {}
+    w.keep(with_incidents([incident(4, 0)]))
+    assert w.alerts.is_empty()
+    assert w.loaded
+}
+
+test "a new incident alerts once" {
+    let w = World {}
+    w.keep(with_incidents([]))
+    w.keep(with_incidents([incident(5, 0)]))
+    w.keep(with_incidents([incident(5, 0)]))
+    assert w.alerts.len() == 1
+    assert w.alerts[0].title == "Down: Acme website"
+    assert w.alerts[0].body == "timeout in Paris"
+}
+
+test "an incident that comes back alerts again, an acknowledged one does not" {
+    let w = World {}
+    w.keep(with_incidents([incident(5, 0)]))
+    w.keep(with_incidents([]))
+    w.keep(with_incidents([incident(5, 0)]))
+    assert w.alerts.len() == 1
+    w.keep(with_incidents([]))
+    w.keep(with_incidents([incident(6, 90)]))
+    assert w.alerts.len() == 1
+}
+
+test "the same board does not redraw the window" {
+    let w = World {}
+    w.keep(with_incidents([incident(1, 0)]))
+    let before = w.version
+    w.keep(with_incidents([incident(1, 0)]))
+    assert w.version == before
+}
+
+test "another account forgets everything of the previous one" {
+    let w = World {}
+    w.keep(with_incidents([incident(1, 0)]))
+    let epoch = w.epoch
+    w.switch_account(Account { server: "https://acme.com", token: "t", org: "" })
+    assert w.epoch == epoch + 1
+    assert !w.loaded
+    assert w.board == Board {}
+    assert w.seen == -1
+}
+
+test "live only while the server is heard" {
+    assert freshness(.Live, false, 0, 1000) == Freshness.Connecting
+    assert freshness(.Live, true, 990, 1000) == Freshness.Live
+    assert freshness(.Polling, true, 990, 1000) == Freshness.Polling
+    assert freshness(.Down, true, 990, 1000) == Freshness.Reconnecting
+    assert freshness(.Live, true, 1000, 1060) == Freshness.Stale
+    assert freshness(.Down, true, 1000, 1180) == Freshness.Lost
+}
+
+test "what the messages of the server ask for" {
+    assert read_message("{\"type\":\"hello\"}") == Ask.Hello
+    assert read_message("{\"type\":\"resync\"}") == Ask.Everything
+    assert read_message("{\"type\":\"update\",\"entity\":\"incidents\"}") == Ask.Incidents
+    assert read_message("{\"type\":\"update\",\"entity\":\"checks\",\"kinds\":[\"status\"]}") == Ask.Checks
+    assert read_message("{\"type\":\"update\",\"entity\":\"checks\",\"kinds\":[\"results\"]}") == Ask.Nothing
+    assert read_message("{\"type\":\"something newer\"}") == Ask.Nothing
+    assert read_message("not json") == Ask.Nothing
+}
+
+test "server addresses" {
+    assert normalize_server(" https://acme.com/ ") == "https://acme.com"
+    assert normalize_server("acme.com") == "https://acme.com"
+    assert normalize_server("http://localhost:4000") == "http://localhost:4000"
+    assert websocket_url(Account { server: "https://acme.com", token: "t", org: "ops" }) == "wss://acme.com/api/v1/orgs/ops/events/ws"
+    assert websocket_url(Account { server: "http://localhost:4000", token: "t", org: "ops" }) == "ws://localhost:4000/api/v1/orgs/ops/events/ws"
+}
+
+test "only web addresses are opened" {
+    assert may_open("https://acme.com/d")
+    assert !may_open("file:///etc/passwd")
+    assert !may_open("--help")
+}
+
+test "durations" {
+    assert duration_text(12) == "<1 min"
+    assert duration_text(720) == "12 min"
+}
+
+test "an acknowledgement goes to the server of the account, once" {
+    let f = Face {}
+    f.world.account = Account { server: "https://acme.com", token: "t", org: "ops" }
+    on_message(mut f, .Acknowledge { uid: "i1", on: true })
+    assert f.out.len() == 1
+    f.world.busy.push("i1")
+    on_message(mut f, .Acknowledge { uid: "i1", on: true })
+    assert f.out.len() == 1
+    on_message(mut f, .OpenIncident("i1"))
+    assert f.out[1] == Command.Open("https://acme.com/d/orgs/ops/incidents/i1")
+}
+
+test "signing out keeps the server and drops the token" {
+    let f = Face {}
+    f.world.account = Account { server: "https://acme.com", token: "t", org: "ops" }
+    on_message(mut f, .SignOut)
+    assert f.out[0] == Command.Switch(Account { server: "https://acme.com", token: "", org: "" })
+}
+
+test "a pasted token signs in and leaves the field" {
+    let f = Face {}
+    f.server.set("acme.com")
+    f.token.set("  pat_example  ")
+    on_message(mut f, .UseToken)
+    assert f.out[0] == Command.Switch(Account { server: "https://acme.com", token: "pat_example", org: "" })
+    assert f.token.value.is_empty()
+}

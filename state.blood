@@ -1,0 +1,111 @@
+/// What the window and the background tasks share, behind one mutex.
+namespace display
+
+/// Older news than this is no longer shown as live.
+pub const RECONNECTING_S: i64 = 60
+/// And after this, the display says that it lost the server.
+pub const LOST_S: i64 = 180
+
+@derive(Copy, Eq, Show)
+pub enum Link { Down, Live, Polling }
+
+@derive(Eq)
+pub enum SignIn {
+    Idle
+    Starting
+    /// The user approves this code in the browser.
+    Waiting { code: str, url: str }
+    Failed(str)
+}
+
+/// Something new to tell the user outside the window.
+@derive(Eq, Show)
+pub struct Alert { pub title: str, pub body: str }
+
+pub struct World {
+    /// Goes up with each change, so that the window knows when to draw again.
+    pub version: u64 = 0
+    /// Goes up at each sign-in or sign-out: answers to older requests no longer count.
+    pub epoch: u64 = 0
+    pub quit: bool = false
+    /// The window to wake, 0 before it opens.
+    pub window: u64 = 0
+    pub account: Account = Account {}
+    pub org_name: str = ""
+    pub access_lost: bool = false
+    pub link: Link = Link.Down
+    /// Wall clock, in seconds, of the last word from the server.
+    pub heard: i64 = 0
+    pub loaded: bool = false
+    pub board: Board = Board {}
+    pub problem: str = ""
+    pub sign_in: SignIn = SignIn.Idle
+    /// The highest incident number seen, or -1 before the first answer.
+    pub seen: i64 = -1
+    pub known: Vec<i64> = []
+    pub alerts: Vec<Alert> = []
+    /// Incidents whose acknowledgement is on its way.
+    pub busy: Vec<str> = []
+}
+
+
+/// How fresh what is on the screen is. Green only while the server is heard.
+@derive(Copy, Eq, Show)
+pub enum Freshness { Connecting, Live, Polling, Reconnecting, Stale, Lost }
+
+pub fn freshness(link: Link, loaded: bool, heard: i64, now: i64) -> Freshness {
+    if !loaded { return .Connecting }
+    let age = now - heard
+    if age >= LOST_S { return .Lost }
+    if age >= RECONNECTING_S { return .Stale }
+    match link {
+        .Live => .Live
+        .Polling => .Polling
+        .Down => .Reconnecting
+    }
+}
+
+/// Keeps a new board and returns what deserves an alert: an incident with a number above all those seen, or an older
+/// one that comes back. The first board is only the starting point.
+pub fn World.keep(mut s: World, move board: Board) {
+    let numbers: Vec<i64> = []
+    let highest = s.seen
+    for i in board.incidents {
+        numbers.push(i.number)
+        if i.number > highest { highest = i.number }
+        if s.seen >= 0 && i.acknowledged == 0 && !s.known.contains(i.number) {
+            let place = if i.place.is_empty() { "" } else { " in ${i.place}" }
+            let what = if i.number > s.seen { i.kind.word() } else { "${i.kind.word()} again" }
+            let body = if i.reason.is_empty() { "Incident #${i.number}$place" } else { "${i.reason}$place" }
+            s.alerts.push(Alert { title: "$what: ${i.name}", body })
+        }
+    }
+    s.seen = if highest < 0 { 0 } else { highest }
+    s.known = move numbers
+    if !s.loaded || s.board != board {
+        s.board = move board
+        s.version += 1
+    }
+    if !s.loaded { s.version += 1 }
+    s.loaded = true
+    s.problem = ""
+}
+
+/// Another account, or none: forgets everything of the previous one.
+pub fn World.switch_account(mut s: World, move account: Account) {
+    s.account = move account
+    s.org_name = ""
+    s.epoch += 1
+    s.access_lost = false
+    s.link = .Down
+    s.heard = 0
+    s.loaded = false
+    s.board = Board {}
+    s.problem = ""
+    s.sign_in = .Idle
+    s.seen = -1
+    s.known = []
+    s.alerts = []
+    s.busy = []
+    s.version += 1
+}

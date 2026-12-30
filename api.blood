@@ -1,0 +1,207 @@
+/// The SolidPing API over HTTPS: reads the board and acknowledges incidents.
+namespace display
+
+pub const CLIENT_ID: str = "solidping-desktop"
+pub const CLIENT_NAME: str = "SolidPing Display"
+priv const GRANT_TYPE: str = "urn:ietf:params:oauth:grant-type:device_code"
+
+/// Where to connect and with which token. Never shown and never logged.
+@derive(Eq)
+pub struct Account {
+    /// Origin and optional path prefix, without a slash at the end.
+    pub server: str = ""
+    pub token: str = ""
+    /// The slug, empty until the server answered.
+    pub org: str = ""
+}
+
+@derive(Eq, Show)
+pub enum ApiError {
+    /// 401 or 403: the token no longer works.
+    Refused
+    Status(u16)
+    Offline(str)
+    Unreadable
+}
+
+pub fn ApiError.message(e: ApiError) -> str {
+    match e {
+        .Refused => "The server refuses the token"
+        .Status(code) => "The server answered HTTP $code"
+        .Offline(why) => why.clone()
+        .Unreadable => "The server sent an answer that is not SolidPing's"
+    }
+}
+
+/// `solidping.io/` becomes `https://solidping.io`. A name of the local machine gets `http://`.
+pub fn normalize_server(typed: str) -> str {
+    let clean = typed.trim()
+    let end = clean.len()
+    while end > 0 && clean.byte(end - 1) == '/' { end -= 1 }
+    let text = "${clean[0..end]}"
+    if text.is_empty() || text.starts_with("https://") || text.starts_with("http://") {
+        text
+    } else if text.starts_with("localhost") || text.starts_with("127.0.0.1") {
+        "http://$text"
+    } else {
+        "https://$text"
+    }
+}
+
+/// Puts a link that the server built on the server the user typed: its own idea of its address can be internal.
+pub fn on_server(server: str, link: str) -> str {
+    let path = link.clone()
+    if (try link.find("://")) is .Ok(at) {
+        let rest: view str = link[at + 3..]
+        path = match try rest.find("/") {
+            .Ok(slash) => "${rest[slash..]}"
+            .Err(_) => "/"
+        }
+    }
+    let root = server.clone()
+    if (try server.find("://")) is .Ok(at) {
+        let rest: view str = server[at + 3..]
+        if (try rest.find("/")) is .Ok(slash) { root = "${server[0..at + 3 + slash]}" }
+    }
+    if path.starts_with("/") { "$root$path" } else { "$root/$path" }
+}
+
+pub fn websocket_url(a: Account) -> str {
+    let base = if a.server.starts_with("https://") {
+        "wss://${a.server[8..]}"
+    } else if a.server.starts_with("http://") {
+        "ws://${a.server[7..]}"
+    } else { a.server.clone() }
+    "$base/api/v1/orgs/${a.org}/events/ws"
+}
+
+priv fn reason_of(e: http.ClientError) -> str {
+    match e {
+        .Request { kind, .. } => match kind {
+            .Dns { host, .. } => "No address for $host"
+            .Connect { .. } => "The server does not answer"
+            .Tls { detail, .. } => "No secure connection: $detail"
+            .Timeout { .. } => "The server takes too long to answer"
+            .InvalidUrl { .. } => "This is not a server address"
+            _ => "The connection failed"
+        }
+        .Response { .. } => "The answer of the server cannot be read"
+    }
+}
+
+priv fn request(method: http.Method, url: str, token: str, body: str) -> std.json.Value
+    needs { http.Client } fails { ApiError } {
+    let r = http.ClientRequest.new(method, url)
+        .with_timeout(http.ClientTimeout { connect_ms: 10_000, headers_ms: 15_000, total_ms: 20_000, idle_ms: 15_000 })
+        .with_max_response_bytes(8_388_608)
+    if !token.is_empty() {
+        r = try { r.with_bearer(token)? } catch { _ => fail ApiError.Refused }
+    }
+    if !body.is_empty() { r = r.with_json_body(body) }
+    let answer = try { http.Client.execute(r)? } catch { e => fail ApiError.Offline(reason_of(e)) }
+    let status = answer.status
+    if status == 401 || status == 403 { fail ApiError.Refused }
+    // The token endpoint of the device sign-in answers 400 with a JSON body.
+    if status != 200 && status != 201 && status != 400 { fail ApiError.Status(status) }
+    try { std.json.Value.parse_bytes(answer.bytes())? } catch { std.json.Bad { .. } => fail ApiError.Unreadable }
+}
+
+pub fn get(a: Account, path: str) -> std.json.Value needs { http.Client } fails { ApiError } {
+    request(.Get, "${a.server}/api/v1$path", a.token, "")?
+}
+
+/// The organization of the token: `(slug, name)`.
+pub fn fetch_organization(a: Account) -> (str, str) needs { http.Client } fails { ApiError } {
+    let me = get(a, "/auth/me")?
+    let slug = text_at(me, "organization.slug")
+    if slug.is_empty() { fail ApiError.Unreadable }
+    let name = one_line(text_at(me, "organization.name"))
+    (slug.clone(), if name.is_empty() { slug } else { name })
+}
+
+pub fn fetch_incidents(a: Account, mut board: Board) needs { http.Client } fails { ApiError } {
+    let page = get(a, "/orgs/${a.org}/incidents?state=active&with=check&size=$LISTED_MAX")?
+    let .Some(list) = read_incidents(page) else { fail ApiError.Unreadable }
+    let total = total_of(page)
+    board.incidents_total = if total > list.len() { total } else { list.len() }
+    board.incidents = move list
+}
+
+priv fn add_checks(a: Account, status: str, mut into: Vec<Check>) -> u64 needs { http.Client } fails { ApiError } {
+    let page = get(a, "/orgs/${a.org}/checks?status=$status&with=last_result&limit=$LISTED_MAX")?
+    let .Some(list) = read_checks(page) else { fail ApiError.Unreadable }
+    let total = total_of(page)
+    let count = if total > list.len() { total } else { list.len() }
+    into.append_move(move list)
+    count
+}
+
+pub fn fetch_checks(a: Account, mut board: Board) needs { http.Client } fails { ApiError } {
+    let list: Vec<Check> = []
+    let down = add_checks(a, "down", mut list)?
+    let degraded = add_checks(a, "degraded", mut list)?
+    let no_data = add_checks(a, "stale", mut list)?
+    let validating = add_checks(a, "validating", mut list)?
+    let warning = add_checks(a, "warning", mut list)?
+    let up = total_of(get(a, "/orgs/${a.org}/checks?status=up&limit=1")?)
+    board.checks = move list
+    board.down = down
+    board.degraded = degraded
+    board.no_data = no_data
+    board.validating = validating
+    board.warning = warning
+    board.up = up
+}
+
+pub fn acknowledge(a: Account, uid: str, on: bool) needs { http.Client } fails { ApiError } {
+    let verb = if on { "ack" } else { "unack" }
+    let _ = request(.Post, "${a.server}/api/v1/orgs/${a.org}/incidents/$uid/$verb", a.token, "")?
+}
+
+/// A sign-in to approve in the browser (RFC 8628).
+@derive(Eq)
+pub struct DeviceCode {
+    pub code: str
+    pub user_code: str
+    pub url: str
+    pub interval: i64
+    pub expires_in: i64
+}
+
+pub enum DevicePoll { Token(str), Pending, SlowDown, Denied, Expired }
+
+@derive(std.Json)
+priv struct DeviceStart { clientName: str, clientId: str }
+
+@derive(std.Json)
+priv struct DeviceAsk { grant_type: str, device_code: str, client_id: str }
+
+pub fn start_sign_in(server: str) -> DeviceCode needs { http.Client } fails { ApiError } {
+    let body = std.json.encode(DeviceStart { clientName: CLIENT_NAME, clientId: CLIENT_ID })
+    let v = request(.Post, "$server/api/v1/auth/device", "", body)?
+    let code = text_at(v, "device_code")
+    let user_code = text_at(v, "user_code")
+    if code.is_empty() || user_code.is_empty() { fail ApiError.Unreadable }
+    let link = text_at(v, "verification_uri_complete")
+    if link.is_empty() { link = "/d/device?user_code=$user_code" }
+    DeviceCode {
+        code
+        user_code
+        url: on_server(server, link)
+        interval: std.num.max(int_at(v, "interval", 5), 1)
+        expires_in: int_at(v, "expires_in", 900)
+    }
+}
+
+pub fn poll_sign_in(server: str, code: str) -> DevicePoll needs { http.Client } fails { ApiError } {
+    let body = std.json.encode(DeviceAsk { grant_type: GRANT_TYPE, device_code: code.clone(), client_id: CLIENT_ID })
+    let v = request(.Post, "$server/api/v1/auth/device/token", "", body)?
+    let token = text_at(v, "access_token")
+    if !token.is_empty() { return .Token(token) }
+    let error = text_at(v, "error")
+    if error == "authorization_pending" { return .Pending }
+    if error == "slow_down" { return .SlowDown }
+    if error == "access_denied" { return .Denied }
+    if error == "expired_token" { return .Expired }
+    fail ApiError.Unreadable
+}

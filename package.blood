@@ -1,0 +1,8 @@
+Package {
+    name: "display"
+    version: "0.1.0"
+    entry: "display.main"
+    ffi: Ffi { symbols: ["blood_ui_post_event"] }
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "ui.tokens", source: .Blood }, Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }, Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }]
+    grants: [Grant { via: ["http", "schedule"], caps: [.Clock] }, Grant { via: ["http", "tls"], caps: [.Fs] }, Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }]
+}

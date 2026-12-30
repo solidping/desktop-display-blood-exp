@@ -1,0 +1,34 @@
+# AGENTS.md
+
+Agent instructions for every coding agent. `CLAUDE.md` is a one-line `@AGENTS.md` stub: edit this file.
+
+An experiment, not a supported product: desktop display of SolidPing (`../solidping`) for macOS and Linux, written in [BLOOD](https://blood-lang.org) with its
+native UI. It shows what `../esp32-display` shows: keep the rules of `docs/ui.md` there (green only while the
+server is heard, a colour always with an icon and a word, incidents above failing checks).
+
+## Layout
+
+- `link.blood`: the task that follows the websocket. A message says what changed, `api.blood` reads it again.
+- `actions.blood`: the task for what the user asks (acknowledge, sign in, open a link), and `on_message`.
+- `state.blood`: what the tasks and the window share, behind one mutex. `model.blood`: incidents and checks.
+- `view.blood`: the window. `main.blood`: the loop that copies the shared state when its version moved.
+- `settings.blood`: the settings file.
+
+## Rules
+
+- The websocket is the way news arrives. Polling is only for a server without live updates.
+- The window's thread never waits: anything that talks to the server or starts a program is in a task.
+- Only `WakeSys` may call the window from a task.
+- Every change of `World` raises `version`, or the window does not draw it. A task checks `epoch` before it writes: the
+  user may have signed out since.
+- The token is in the settings file (mode 0600) and nowhere else: never logged, never in an address.
+- No dependency outside those shipped with BLOOD.
+- Never name a real company: use `acme`. PR titles are conventional commits.
+
+## Commands
+
+BLOOD 0.0.26 exactly (`BLOOD_VERSION` in the workflow): the language still changes at each release. `blood guide` is its manual.
+
+- `blood check`, `blood lint`, `blood test`: run all three before a push.
+- `blood build display.main -o solidping-display`. On Linux with `BLOOD_CC=clang-19` and the libraries of `README.md`.
+- Try it on a server in test mode: `SOLIDPING_URL=http://localhost:4000 SOLIDPING_TOKEN=pat_... ./solidping-display`.

@@ -1,0 +1,142 @@
+/// What the user asks for and that takes time: it runs in its own task, so that the window never waits.
+namespace display
+
+@derive(Eq)
+pub enum Command {
+    /// Another account, or none. The main loop does this one and the next itself.
+    Switch(Account)
+    CancelSignIn
+    Acknowledge { account: Account, uid: str, on: bool }
+    SignIn { server: str }
+    Open(str)
+    Notify(Alert)
+}
+
+/// Runs a program of the system, without a shell. Its failure changes nothing here.
+priv fn run_program(argv: Vec<str>) needs { std.sys.Process } {
+    try { let _ = std.sys.Process.run(std.sys.argv_command(argv))? } catch { _ => () }
+}
+
+/// Only web addresses: they come from the server.
+pub fn may_open(url: str) -> bool { url.starts_with("https://") || url.starts_with("http://") }
+
+pub fn open_link(url: str) needs { std.sys.Process } {
+    if !may_open(url) { return }
+    run_program([if std.os.target() is .MacOs { "/usr/bin/open" } else { "xdg-open" }, url.clone()])
+}
+
+priv fn set_sign_in(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, step: SignIn) needs { WakeSys } {
+    update(w, |mut s| {
+        if s.epoch == epoch {
+            s.sign_in = step.clone()
+            s.version += 1
+        }
+    })
+}
+
+priv fn still_waiting(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64) -> bool {
+    std.sync.Shared.with_mutex<World, bool>(w, |mut s| !s.quit && s.epoch == epoch && !(s.sign_in is .Idle))
+}
+
+/// The device sign-in: the user approves a short code in the browser, and this display receives its own token.
+priv fn sign_in_with_browser(w: std.sync.Shared<std.sync.Mutex<World>>, server: str)
+    needs { http.Client, WakeSys, std.sys.Clock, std.sys.Process } {
+    let epoch = std.sync.Shared.with_mutex<World, u64>(w, |mut s| s.epoch)
+    let start = try { start_sign_in(server)? } catch {
+        ApiError.Status(404) => { set_sign_in(w, epoch, .Failed("This server has no sign-in for devices: use an API token")); return }
+        e => { set_sign_in(w, epoch, .Failed(e.message())); return }
+    }
+    if !still_waiting(w, epoch) { return }
+    set_sign_in(w, epoch, .Waiting { code: start.user_code.clone(), url: start.url.clone() })
+    open_link(start.url)
+    let every = start.interval.to_u64()
+    let until = std.sys.Clock.now() + start.expires_in.to_u64() * 1_000_000_000
+    while std.sys.Clock.now() < until {
+        let next = std.sys.Clock.now() + every * 1_000_000_000
+        while std.sys.Clock.now() < next {
+            if !still_waiting(w, epoch) { return }
+            std.sys.Clock.sleep(std.time.millis(200))
+        }
+        let answer = try { poll_sign_in(server, start.code)? } catch {
+            // A network error is not an answer: ask again.
+            ApiError.Offline => continue
+            e => { set_sign_in(w, epoch, .Failed(e.message())); return }
+        }
+        match answer {
+            .Token(token) => {
+                update(w, |mut s| {
+                    if s.epoch == epoch && !(s.sign_in is .Idle) {
+                        s.switch_account(Account { server: server.clone(), token: token.clone(), org: "" })
+                    }
+                })
+                return
+            }
+            .Pending => ()
+            .SlowDown => every += 5
+            .Denied => { set_sign_in(w, epoch, .Failed("The sign-in was refused in the browser")); return }
+            .Expired => { set_sign_in(w, epoch, .Failed("The code expired")); return }
+        }
+    }
+    set_sign_in(w, epoch, .Failed("The code expired"))
+}
+
+/// Does the commands one after the other, until the channel closes.
+pub fn action_task(w: std.sync.Shared<std.sync.Mutex<World>>, queue: std.sync.Channel<Command>)
+    needs { http.Client, WakeSys, std.sys.Clock, std.sys.Process } {
+    loop {
+        let command = try { queue.recv()? } catch { _ => return }
+        match move command {
+            .Acknowledge { account, uid, on } => {
+                let why = try { acknowledge(account, uid, on)?; "" } catch { e => e.message() }
+                let now = std.sys.Clock.wall().ns / 1_000_000_000
+                update(w, |mut s| {
+                    let left: Vec<str> = []
+                    for b in s.busy { if b != uid { left.push(b.clone()) } }
+                    s.busy = move left
+                    if why.is_empty() {
+                        for n in 0..s.board.incidents.len() {
+                            if s.board.incidents[n].uid == uid { s.board.incidents[n].acknowledged = if on { now } else { 0 } }
+                        }
+                    } else { s.problem = why.clone() }
+                    s.version += 1
+                })
+            }
+            .SignIn { server } => sign_in_with_browser(w, server)
+            .Open(url) => open_link(url)
+            .Switch(_) | .CancelSignIn => ()
+            .Notify(a) => run_program(["notify-send", "--app-name=SolidPing", "--urgency=critical", "--", a.title, a.body])
+        }
+    }
+}
+
+/// What the window's messages change, and what they ask for in `f.out`.
+pub fn on_message(mut f: Face, move msg: Msg) {
+    let a = f.world.account.clone()
+    match move msg {
+        .Tick => ()
+        .Open(url) => f.out.push(.Open(url))
+        .OpenIncident(uid) => f.out.push(.Open("${a.server}/d/orgs/${a.org}/incidents/$uid"))
+        .OpenCheck(uid) => f.out.push(.Open("${a.server}/d/orgs/${a.org}/checks/$uid"))
+        .OpenDashboard => f.out.push(.Open("${a.server}/d/orgs/${a.org}"))
+        .Acknowledge { uid, on } => {
+            if !f.world.busy.contains(uid) { f.out.push(.Acknowledge { account: a, uid, on }) }
+        }
+        .ServerEdited(c) => { let _ = f.server.apply_change(c) }
+        .TokenEdited(c) => { let _ = f.token.apply_change(c) }
+        .ToggleToken => f.with_token = !f.with_token
+        .SignIn => {
+            let server = normalize_server(f.server.value)
+            if !server.is_empty() { f.out.push(.SignIn { server }) }
+        }
+        .UseToken => {
+            let server = normalize_server(f.server.value)
+            let token = f.token.value.trim().clone()
+            if !server.is_empty() && !token.is_empty() {
+                f.token = ui.TextField {}
+                f.out.push(.Switch(Account { server, token, org: "" }))
+            }
+        }
+        .CancelSignIn => f.out.push(.CancelSignIn)
+        .SignOut => f.out.push(.Switch(Account { server: a.server, token: "", org: "" }))
+    }
+}

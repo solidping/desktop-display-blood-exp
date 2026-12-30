@@ -1,0 +1,289 @@
+/// The background task that stays connected to the server.
+///
+/// The protocol: https://docs.solidping.io/features/live-updates. The websocket only says what changed, the
+/// content is read again from the API.
+namespace display
+
+priv const SECOND: u64 = 1_000_000_000
+/// How long one wait lasts at most, so that quitting and signing out are quick.
+priv const WAIT_NS: u64 = 500_000_000
+priv const SEND_NS: u64 = 10_000_000_000
+/// The server sends a ping every 25 s.
+priv const SILENCE_S: u64 = 40
+/// In case a message was lost.
+priv const FETCH_ANYWAY_S: u64 = 300
+/// Without a websocket.
+priv const POLL_S: u64 = 30
+/// How long to do without one when the server has live updates disabled.
+priv const SOCKET_REFUSED_S: u64 = 600
+priv const BACKOFF_S: [u64; 5] = [1, 2, 5, 10, 30]
+
+priv const CLOSE_NOT_A_MEMBER: u16 = 4403
+priv const CLOSE_DISABLED: u16 = 4404
+
+/// `ui.WindowHost` belongs to the window's thread. This entry alone may be called from another one.
+pub shareable extern service WakeSys {
+    fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
+}
+
+priv const WAKE_KIND: u64 = 0x4002
+
+/// Changes the shared state and wakes the window when the version moved.
+pub fn update(w: std.sync.Shared<std.sync.Mutex<World>>, f: |mut World| -> ()) needs { WakeSys } {
+    let window: u64 = 0
+    std.sync.Shared.with_mutex<World, ()>(w, |mut s| {
+        let before = s.version
+        f(mut s)
+        if s.version != before { window = s.window }
+    })
+    if window != 0 { let _ = WakeSys.post_event(window, WAKE_KIND, 0, 0, 0) }
+}
+
+/// What a message of the server asks for.
+@derive(Copy, Eq, Show)
+pub enum Ask { Nothing, Hello, Incidents, Checks, Everything }
+
+/// Unknown messages are ignored: a newer server may send more.
+pub fn read_message(text: str) -> Ask {
+    let v = try { std.json.Value.parse(text)? } catch { _ => return .Nothing }
+    let kind = text_at(v, "type")
+    if kind == "hello" { return .Hello }
+    if kind == "resync" { return .Everything }
+    if kind != "update" { return .Nothing }
+    // The server also says when a check ran without changing anything.
+    if v.get_view("kinds") is .Some(kinds) && kinds.len() == 1 {
+        if kinds.at_view(0) is .Some(only) && (only.as_str() ?? "") == "results" { return .Nothing }
+    }
+    let entity = text_at(v, "entity")
+    if entity == "incidents" { return .Incidents }
+    if entity == "checks" { return .Checks }
+    .Nothing
+}
+
+@derive(Copy)
+priv enum End {
+    /// Try again after a pause.
+    Lost
+    /// The server has no live updates: read regularly instead.
+    Disabled
+    /// Signed out, another account, or the application quits.
+    Stopped
+    Refused
+}
+
+@derive(Copy)
+priv struct Due { incidents: bool = false, checks: bool = false }
+
+priv fn wall_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / SECOND.to_i64() }
+
+/// Is this still the account the task works for?
+priv fn current(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64) -> bool {
+    std.sync.Shared.with_mutex<World, bool>(w, |mut s| !s.quit && s.epoch == epoch && !s.access_lost)
+}
+
+/// Sleeps in short steps. False when the account changed or the application quits.
+priv fn pause(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, seconds: u64) -> bool needs { std.sys.Clock } {
+    let until = std.sys.Clock.now() + seconds * SECOND
+    while std.sys.Clock.now() < until {
+        if !current(w, epoch) { return false }
+        std.sys.Clock.sleep(std.time.millis(200))
+    }
+    current(w, epoch)
+}
+
+priv fn heard(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64) needs { std.sys.Clock } {
+    let now = wall_s()
+    std.sync.Shared.with_mutex<World, ()>(w, |mut s| { if s.epoch == epoch { s.heard = now } })
+}
+
+priv fn set_link(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, link: Link) needs { WakeSys } {
+    update(w, |mut s| {
+        if s.epoch == epoch && s.link != link {
+            s.link = link
+            s.version += 1
+        }
+    })
+}
+
+/// Notes why nothing arrives. A refused token stops the task until the user signs in again.
+priv fn failed(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, e: ApiError) needs { WakeSys } {
+    let message = e.message()
+    let refused = e is .Refused
+    update(w, |mut s| {
+        if s.epoch == epoch {
+            if refused { s.access_lost = true }
+            if refused || s.problem != message {
+                s.problem = message.clone()
+                s.version += 1
+            }
+        }
+    })
+}
+
+priv fn publish(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, board: Board) needs { WakeSys, std.sys.Clock } {
+    heard(w, epoch)
+    update(w, |mut s| { if s.epoch == epoch { s.keep(board.clone()) } })
+}
+
+/// Reads what is due. False when the server did not answer.
+priv fn refresh(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut board: Board, due: Due) -> bool
+    needs { http.Client, WakeSys, std.sys.Clock } {
+    try {
+        if due.incidents { fetch_incidents(a, mut board)? }
+        if due.checks { fetch_checks(a, mut board)? }
+        publish(w, epoch, board)
+        true
+    } catch {
+        e => {
+            failed(w, epoch, e)
+            false
+        }
+    }
+}
+
+priv fn add(mut due: Due, ask: Ask) {
+    match ask {
+        .Incidents => due.incidents = true
+        .Checks => due.checks = true
+        .Everything => { due.incidents = true; due.checks = true }
+        .Nothing | .Hello => ()
+    }
+}
+
+/// Follows an open websocket until it ends.
+priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut conn: http.WsConn, mut board: Board) -> End
+    needs { http.Client, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random } {
+    try {
+        conn.send_text("{\"type\":\"subscribe\",\"entity\":\"incidents\"}", std.sys.Clock.now() + SEND_NS)?
+        conn.send_text("{\"type\":\"subscribe\",\"entity\":\"checks\"}", std.sys.Clock.now() + SEND_NS)?
+    } catch { _ => return .Lost }
+    // What changed between the last answer and the subscription.
+    let due = Due { incidents: true, checks: true }
+    let last_heard = std.sys.Clock.now()
+    let last_fetch: u64 = 0
+    while current(w, epoch) {
+        let now = std.sys.Clock.now()
+        if now - last_heard > SILENCE_S * SECOND { return .Lost }
+        if now - last_fetch > FETCH_ANYWAY_S * SECOND { due = Due { incidents: true, checks: true } }
+        // At most one refresh per second, whatever the server says.
+        let wait = WAIT_NS
+        if due.incidents || due.checks {
+            let since = now - last_fetch
+            if since >= SECOND {
+                if !refresh(w, epoch, a, mut board, due) { return .Lost }
+                due = Due {}
+                last_fetch = std.sys.Clock.now()
+                continue
+            }
+            if SECOND - since < wait { wait = SECOND - since }
+        }
+        let event = try { conn.next_event(now + wait)? } catch {
+            http.WsConnError.Transport(e) => {
+                if e is .Timeout { .. } { continue }
+                return .Lost
+            }
+            _ => return .Lost
+        }
+        last_heard = std.sys.Clock.now()
+        heard(w, epoch)
+        match event {
+            .None => return .Lost
+            .Some(http.WsEvent.Message(http.WsMessage.Text(text))) => {
+                let ask = read_message(text)
+                if ask == Ask.Hello { set_link(w, epoch, .Live) }
+                add(mut due, ask)
+            }
+            .Some(http.WsEvent.Closed(http.WsClosed.Clean(http.WsClose.Status { code, .. }))) => {
+                if code == CLOSE_NOT_A_MEMBER { return .Refused }
+                if code == CLOSE_DISABLED { return .Disabled }
+                return .Lost
+            }
+            .Some(http.WsEvent.Closed(_)) => return .Lost
+            .Some(_) => ()
+        }
+    }
+    .Stopped
+}
+
+/// Opens the websocket and stays on it.
+priv fn live(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut board: Board) -> End
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
+    let bearer = "Bearer ${a.token}"
+    let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 10_000 }
+    let conn = try { http.WsConn.connect(websocket_url(a), [("Authorization", bearer)], .None, config)? } catch {
+        http.WsConnError.Protocol(http.WsError.BadUpgrade { status, .. }) => {
+            if status == 401 || status == 403 { return .Refused }
+            // A server without live updates, or a proxy that does not know websockets.
+            return if status == 404 || status == 400 || status == 426 { .Disabled } else { .Lost }
+        }
+        _ => return .Lost
+    }
+    let end = follow(w, epoch, a, mut conn, mut board)
+    if end is .Stopped { conn.close(http.WsClose.normal(), 300) } else { conn.abort() }
+    end
+}
+
+/// One account, from its sign-in to its sign-out.
+priv fn serve(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, move a: Account)
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
+    let board = Board {}
+    let tries: u64 = 0
+    let no_socket_until: u64 = 0
+    while current(w, epoch) {
+        let ok = try {
+            let (slug, name) = fetch_organization(a)?
+            a.org = slug.clone()
+            update(w, |mut s| {
+                if s.epoch == epoch && (s.org_name != name || s.account.org != slug) {
+                    s.org_name = name.clone()
+                    s.account.org = slug.clone()
+                    s.version += 1
+                }
+            })
+            fetch_incidents(a, mut board)?
+            fetch_checks(a, mut board)?
+            publish(w, epoch, board)
+            true
+        } catch {
+            e => {
+                failed(w, epoch, e)
+                false
+            }
+        }
+        let now = std.sys.Clock.now()
+        if ok && now < no_socket_until {
+            set_link(w, epoch, .Polling)
+            if !pause(w, epoch, POLL_S) { return }
+            continue
+        }
+        if ok {
+            let end = live(w, epoch, a, mut board)
+            let lasted = std.sys.Clock.now() - now > 30 * SECOND
+            if lasted { tries = 0 }
+            match end {
+                .Stopped => return
+                .Refused => { failed(w, epoch, ApiError.Refused); return }
+                .Disabled => { no_socket_until = std.sys.Clock.now() + SOCKET_REFUSED_S * SECOND; continue }
+                .Lost => ()
+            }
+        }
+        set_link(w, epoch, .Down)
+        let step = if tries < BACKOFF_S.len() { BACKOFF_S[tries] } else { 30 }
+        tries += 1
+        if !pause(w, epoch, step) { return }
+    }
+}
+
+/// The task itself: waits for an account, serves it, and starts again until the application quits.
+pub fn link_task(w: std.sync.Shared<std.sync.Mutex<World>>)
+    needs { http.Client, http.HostLookup, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots } {
+    loop {
+        let (quit, epoch, account) = std.sync.Shared.with_mutex<World, (bool, u64, Option<Account>)>(w, |mut s| {
+            let ready = !s.account.token.is_empty() && !s.access_lost
+            (s.quit, s.epoch, if ready { .Some(s.account.clone()) } else { .None })
+        })
+        if quit { return }
+        if move account is .Some(a) { serve(w, epoch, move a) }
+        std.sys.Clock.sleep(std.time.millis(200))
+    }
+}

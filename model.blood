@@ -1,0 +1,244 @@
+/// What the display knows: incidents, checks and how they are read from the API.
+/// Pure code, no network and no window.
+namespace display
+
+/// The incidents and checks kept for one page of the API. The rest is only counted.
+pub const LISTED_MAX: u64 = 50
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Critical, Major, Minor, Down, Degraded, SloBurn }
+
+@derive(Copy, Eq, Show)
+pub enum Status { Down, Degraded, Validating, Warning, NoData, Up }
+
+@derive(Eq, Show)
+pub struct Incident {
+    pub uid: str = ""
+    pub number: i64 = 0
+    pub kind: Kind = Kind.Down
+    pub name: str = ""
+    pub place: str = ""
+    pub reason: str = ""
+    pub started: i64 = 0
+    pub acknowledged: i64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Check {
+    pub uid: str = ""
+    pub status: Status = Status.NoData
+    pub name: str = ""
+    pub kind: str = ""
+    pub place: str = ""
+    pub message: str = ""
+    pub since: i64 = 0
+}
+
+@derive(Eq, Show)
+pub struct Board {
+    pub incidents: Vec<Incident> = []
+    pub incidents_total: u64 = 0
+    /// Not up, in the order they are shown: down, degraded, no data, validating, warning.
+    pub checks: Vec<Check> = []
+    pub down: u64 = 0
+    pub degraded: u64 = 0
+    pub no_data: u64 = 0
+    pub validating: u64 = 0
+    pub warning: u64 = 0
+    pub up: u64 = 0
+}
+
+pub fn Board.unacknowledged(b: Board) -> u64 {
+    let n: u64 = 0
+    for i in b.incidents { if i.acknowledged == 0 { n += 1 } }
+    n
+}
+
+pub fn Board.failing(b: Board) -> u64 { b.down + b.degraded }
+
+/// The text at a dotted path, or "" when it is missing or not a text.
+pub fn text_at(v: std.json.Value, path: str) -> str {
+    match value_at(v, path) {
+        .Some(x) => x.as_str() ?? ""
+        .None => ""
+    }
+}
+
+priv fn value_at(v: std.json.Value, path: str) -> Option<std.json.Value> {
+    let at = v.clone()
+    for name in path.split(".") {
+        let next = match at.get_view(name) {
+            .Some(x) => x.to_owned()
+            .None => return .None
+        }
+        at = move next
+    }
+    .Some(move at)
+}
+
+pub fn int_at(v: std.json.Value, path: str, missing: i64) -> i64 {
+    match value_at(v, path) {
+        .Some(x) => x.as_i64() ?? missing
+        .None => missing
+    }
+}
+
+/// Seconds since 1970, or 0 when there is no date.
+pub fn time_at(v: std.json.Value, path: str) -> i64 {
+    let text = text_at(v, path)
+    if text.is_empty() { return 0 }
+    try { std.time.parse_rfc3339(text)?.ns / 1_000_000_000 } catch { std.Malformed { .. } => 0 }
+}
+
+pub fn total_of(page: std.json.Value) -> u64 {
+    let n = int_at(page, "pagination.total", 0)
+    if n < 0 { 0 } else { n.to_u64() }
+}
+
+priv fn kind_of(v: std.json.Value) -> Kind {
+    if text_at(v, "source") == "declared" {
+        let severity = text_at(v, "severity")
+        if severity == "critical" { return .Critical }
+        if severity == "minor" { return .Minor }
+        return .Major
+    }
+    let kind = text_at(v, "kind")
+    if kind == "degraded" { return .Degraded }
+    if kind == "slo_burn" { return .SloBurn }
+    .Down
+}
+
+pub fn read_incident(v: std.json.Value) -> Incident {
+    let name = text_at(v, "checkName")
+    Incident {
+        uid: text_at(v, "uid")
+        number: int_at(v, "number", 0)
+        kind: kind_of(v)
+        name: one_line(if name.is_empty() { text_at(v, "title") } else { name })
+        place: one_line(text_at(v, "details.first_result.region"))
+        reason: one_line(text_at(v, "details.failure_reason"))
+        started: time_at(v, "startedAt")
+        acknowledged: time_at(v, "acknowledgedAt")
+    }
+}
+
+priv fn status_of(word: str) -> Status {
+    if word == "up" { return .Up }
+    if word == "down" { return .Down }
+    if word == "degraded" { return .Degraded }
+    if word == "validating" { return .Validating }
+    if word == "warning" { return .Warning }
+    .NoData
+}
+
+pub fn read_check(v: std.json.Value) -> Check {
+    let status = status_of(text_at(v, "status"))
+    let place = text_at(v, "agent.name")
+    if place.is_empty() {
+        if v.get_view("regions") is .Some(regions) && regions.len() == 1 {
+            if regions.at_view(0) is .Some(first) { place = first.as_str() ?? "" }
+        }
+    }
+    let message = text_at(v, "lastResult.output.error")
+    if message.is_empty() { message = text_at(v, "lastResult.output.message") }
+    if message.is_empty() {
+        let code = int_at(v, "lastResult.output.status_code", 0)
+        if code > 0 { message = "HTTP $code" }
+    }
+    let since = time_at(v, "statusChangedAt")
+    if status == Status.NoData {
+        // The server notices the silence some time after it starts.
+        let last = time_at(v, "lastResultAt")
+        if last == 0 { last = time_at(v, "createdAt") }
+        if last != 0 { since = last }
+    }
+    Check {
+        uid: text_at(v, "uid")
+        status
+        name: one_line(text_at(v, "name"))
+        kind: text_at(v, "type")
+        place: one_line(place)
+        message: one_line(message)
+        since
+    }
+}
+
+/// A page of the API is `{"data": [...], "pagination": {"total": 12}}`.
+pub fn read_incidents(page: std.json.Value) -> Option<Vec<Incident>> {
+    let .Some(data) = page.get_view("data") else { return .None }
+    if !data.is_array() { return .None }
+    let out: Vec<Incident> = []
+    for i in 0..data.len() {
+        if data.at_view(i) is .Some(item) { out.push(read_incident(item)) }
+    }
+    out.sort_by { a, b => incident_order(a, b) }
+    .Some(move out)
+}
+
+pub fn read_checks(page: std.json.Value) -> Option<Vec<Check>> {
+    let .Some(data) = page.get_view("data") else { return .None }
+    if !data.is_array() { return .None }
+    let out: Vec<Check> = []
+    for i in 0..data.len() {
+        if data.at_view(i) is .Some(item) { out.push(read_check(item)) }
+    }
+    .Some(move out)
+}
+
+/// Not acknowledged first, then the newest.
+priv fn incident_order(a: Incident, b: Incident) -> Ordering {
+    let a_open = a.acknowledged == 0
+    if a_open != (b.acknowledged == 0) { return if a_open { .Less } else { .Greater } }
+    if a.started != b.started { return if a.started > b.started { .Less } else { .Greater } }
+    if a.number == b.number { return .Equal }
+    if a.number > b.number { .Less } else { .Greater }
+}
+
+/// A name comes from the network: control characters and line breaks become spaces.
+pub fn one_line(text: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len())
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        out.push_byte(if c < 32 || c == 127 { 32 } else { c })
+    }
+    (out.to_str() ?? "").trim()
+}
+
+/// `<1 min`, `12 min`, `3 h 5 min`, `2 d 4 h`, then `16 d`.
+pub fn duration_text(seconds: i64) -> str {
+    if seconds < 60 { return "<1 min" }
+    let minutes = seconds / 60
+    if minutes < 60 { return "$minutes min" }
+    let hours = minutes / 60
+    if hours < 24 {
+        let rest = minutes % 60
+        return if rest == 0 { "$hours h" } else { "$hours h $rest min" }
+    }
+    let days = hours / 24
+    let rest = hours % 24
+    if days >= 14 || rest == 0 { "$days d" } else { "$days d $rest h" }
+}
+
+pub fn plural(n: u64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }
+
+pub fn Kind.word(k: Kind) -> str {
+    match k {
+        .Critical => "Critical"
+        .Major => "Major"
+        .Minor => "Minor"
+        .Down => "Down"
+        .Degraded => "Degraded"
+        .SloBurn => "SLO burn"
+    }
+}
+
+pub fn Status.word(s: Status) -> str {
+    match s {
+        .Down => "Down"
+        .Degraded => "Degraded"
+        .Validating => "Validating"
+        .Warning => "Warning"
+        .NoData => "No data"
+        .Up => "Up"
+    }
+}

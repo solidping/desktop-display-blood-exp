@@ -1,0 +1,44 @@
+/// Where the server and the token are kept between two runs.
+///
+/// A file that only its owner can read. `SOLIDPING_URL` and `SOLIDPING_TOKEN` win over it, and are never written.
+namespace display
+
+pub const DEFAULT_SERVER: str = "https://solidping.io"
+priv const FILE: str = "config.json"
+
+@derive(std.Json, Eq)
+pub struct Saved { pub server: str, pub token: str }
+
+/// The settings folder, or nothing without a home folder.
+pub fn settings_dir() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("SOLIDPING_DISPLAY_CONFIG_DIR") is .Some(dir) { return .Some(dir) }
+    let home = std.sys.Env.var_non_empty("HOME")?
+    if std.os.target() is .MacOs { return .Some("$home/Library/Application Support/SolidPing Display") }
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(dir) { return .Some("$dir/solidping-display") }
+    .Some("$home/.config/solidping-display")
+}
+
+/// A missing or damaged file counts as no account.
+pub fn read_settings() -> Saved needs { std.sys.Env, std.sys.Fs } {
+    let saved = Saved { server: DEFAULT_SERVER, token: "" }
+    if settings_dir() is .Some(dir) {
+        let text = try { std.sys.Fs.read_text("$dir/$FILE")? } catch { _ => "" }
+        if !text.is_empty() {
+            saved = try { std.json.decode<Saved>(text)? } catch { _ => saved.clone() }
+        }
+    }
+    if std.sys.Env.var_non_empty("SOLIDPING_URL") is .Some(url) { saved.server = normalize_server(url) }
+    if std.sys.Env.var_non_empty("SOLIDPING_TOKEN") is .Some(token) { saved.token = token.clone() }
+    saved
+}
+
+/// Keeps the account. Says why when it cannot.
+pub fn write_settings(dir: str, saved: Saved) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+    try {
+        if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
+        let text = std.json.encode(saved)
+        // Mode 0600, through a new file that takes the place of the old one.
+        std.os.save_atomic("$dir/$FILE", std.bytes.of_str(text).view_of())?
+        .None
+    } catch { _ => .Some("The settings cannot be written in $dir") }
+}
