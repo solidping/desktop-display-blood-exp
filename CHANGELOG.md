@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.1.1...v0.2.0) (2026-12-30)
+
+
+### Features
+
+* show the version, choose how often to update, and restart by itself ([#9](https://github.com/solidping/desktop-display-blood-exp/issues/9)) ([5c84a38](https://github.com/solidping/desktop-display-blood-exp/commit/5c84a38fee8967d86a3dbd9e7264089da26a1cde))
+
 ## [0.1.1](https://github.com/solidping/desktop-display-blood-exp/compare/v0.1.0...v0.1.1) (2026-12-30)
 
 
