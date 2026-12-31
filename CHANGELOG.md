@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.5.0...v0.6.0) (2026-12-31)
+
+
+### Features
+
+* **Drop-down lists in Settings:** the language and the update frequency are each chosen on one line, in a list that replaces the rows of buttons. In an open list, the up and down arrows change the choice, and Enter or Escape closes it ([#18](https://github.com/solidping/desktop-display-blood-exp/issues/18)) ([cd8dbfc](https://github.com/solidping/desktop-display-blood-exp/commit/cd8dbfc1f13dac32ea1cee9e06bab0b719d9456a))
+
 ## [0.5.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.4.0...v0.5.0) (2026-12-31)
 
 
