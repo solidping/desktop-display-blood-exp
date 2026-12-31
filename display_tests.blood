@@ -297,7 +297,7 @@ test "plurals" {
     assert Lang.Polish.count(.OpenIncidents, 5) == "5 otwartych incydentów"
     assert Lang.Polish.count(.OpenIncidents, 12) == "12 otwartych incydentów"
     assert Lang.Polish.count(.OpenIncidents, 22) == "22 otwarte incydenty"
-    assert Lang.Polish.count(.EveryHours, 1) == "Co godzinę."
+    assert Lang.Polish.count(.EveryHours, 1) == "Co godzinę"
     assert Lang.English.count(.AllAcknowledged, 2) == "All acknowledged"
 }
 
@@ -331,4 +331,22 @@ test "a notification in the language of the user" {
     assert w.alerts[0].title == "En panne\u{a0}: Acme website"
     assert w.alerts[0].body == "timeout (Paris)"
     assert w.alerts[1].title == "En panne à nouveau\u{a0}: Acme website"
+}
+
+test "one list is open at most, and anything else closes it" {
+    let f = Face {}
+    on_message(mut f, .Toggle(.Language))
+    on_message(mut f, .Tick)
+    assert f.open == .Some(Dropdown.Language)
+    on_message(mut f, .Toggle(.Frequency))
+    assert f.open == .Some(Dropdown.Frequency)
+    on_message(mut f, .Toggle(.Frequency))
+    assert f.open.is_none()
+    on_message(mut f, .Toggle(.Frequency))
+    on_message(mut f, .SetFrequency(6))
+    assert f.open.is_none() && f.out[0] == Command.SetFrequency(6)
+    on_message(mut f, .Step(.Language, 1))
+    assert f.open == .Some(Dropdown.Language) && f.out[1] == Command.SetLanguage(.Some(.English))
+    on_message(mut f, .CloseSettings)
+    assert f.open.is_none()
 }

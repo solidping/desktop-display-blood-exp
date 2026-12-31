@@ -21,11 +21,20 @@ pub enum Msg {
     OpenSettings
     CloseSettings
     SetFrequency(u64)
+    /// Opens this list, or closes it.
+    Toggle(Dropdown)
+    CloseList
+    /// Chooses this line of the list, which stays open.
+    Step(Dropdown, u64)
     ShowHeard(bool)
     /// None follows the computer.
     SetLanguage(Option<Lang>)
     UpdateNow
 }
+
+/// The drop-down lists of the settings.
+@derive(Copy, Eq, Show)
+pub enum Dropdown { Language, Frequency }
 
 /// What the window draws, copied from the shared state when that one changed.
 pub struct Face {
@@ -36,6 +45,8 @@ pub struct Face {
     pub with_token: bool = false
     /// The sign-in form over a display that is already signed in, to change the server.
     pub settings: bool = false
+    /// At most one list is open.
+    pub open: Option<Dropdown> = Option.None
     /// Closed means hidden while the tray has an icon to open it again.
     pub visible: bool = true
     pub has_tray: bool = false
@@ -406,6 +417,8 @@ priv fn settings(f: Face, mut v: ui.View<Msg>) {
     // Not the key of the board: each one keeps its own place.
     v.scroll("settings-scroll", ui.Box { h: .Fill }) { mut v =>
         v.col("page", ui.Box { gap: 28.0, align: .Center, style: page }) { mut v =>
+            // A click beside the open list closes it.
+            if f.open.is_some() { v.on_click(.CloseList) }
             account(f, mut v)
             language(f, mut v)
             contact(f, mut v)
@@ -426,23 +439,50 @@ priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
 
 priv fn language(f: Face, mut v: ui.View<Msg>) {
     let l = f.world.lang()
-    v.col("language", ui.Box { gap: 8.0, max_w: 420.0 }) { mut v =>
-        put(mut v, "label", l.say(.Language), 13.0, ui.FACE_MEDIUM, FG)
-        // Three rows of three: to follow the computer, then each language in itself.
-        for line in 0..3 {
-            v.row_at("line", line, ui.Box { gap: 4.0 }) { mut v =>
-                for n in line * 3..line * 3 + 3 {
-                    let choice: Option<Lang> = if n == 0 { .None } else { .Some(LANGS[n - 1]) }
-                    let label = if choice is .Some(one) { one.name() } else { l.say(.Automatic) }
-                    let id = v.scope_id().child("l$n")
-                    let on = choice == f.world.language
-                    let s = v.style(ui.Style {
-                        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center), bg: .Some(rgb(if on { PRIMARY_FILL } else { INPUT }))
-                        hover_bg: .Some(rgb(if on { PRIMARY } else { PRIMARY_FILL })), color: .Some(rgb(FG))
-                        radius: 8.0, pad: ui.Insets.xy(8.0, 6.0), focus_for: id
-                    })
-                    v.button_box("l$n", label, .Fill, .Fixed { pt: 30.0 }, s, .SetLanguage(choice))
+    let names: Vec<str> = [l.say(.Automatic)]
+    let chosen: u64 = 0
+    for n in 0..LANGS.len() {
+        // Each one in itself, whatever the current one.
+        names.push(LANGS[n].name())
+        if f.world.language == .Some(LANGS[n]) { chosen = n + 1 }
+    }
+    v.col("language", ui.Box { max_w: 420.0 }) { mut v =>
+        choice(f, mut v, .Language, l.say(.Language), names, chosen) { n => line(.Language, n) }
+    }
+}
+
+/// What line `n` of a list chooses.
+pub fn line(list: Dropdown, n: u64) -> Msg {
+    match list {
+        .Language => .SetLanguage(if n == 0 { .None } else { .Some(LANGS[n - 1]) })
+        .Frequency => .SetFrequency(FREQUENCIES[n])
+    }
+}
+
+/// A line with its drop-down list. The kit draws the list and `on_message` closes it. The fixed
+/// height lets the open list float over the rest. The one at the bottom of the page opens upwards:
+/// below, the window would cut it.
+priv fn choice(f: Face, mut v: ui.View<Msg>, list: Dropdown, label: str, options: [str], chosen: u64, pick: |u64| -> Msg) {
+    let open = f.open == .Some(list)
+    v.row("choice", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+        // A long label takes two lines.
+        v.col("name", ui.Box {}) { mut v => put(mut v, "label", label, 13.0, ui.FACE_MEDIUM, FG) }
+        v.col("list", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 34.0 } }) { mut v =>
+            let up = list == .Frequency
+            if open && up {
+                v.col("above", ui.Box { h: .Fixed { pt: 0.0 }, justify: .End }) { mut v =>
+                    ui.kit.menu(mut v, "menu", options, .Dark, pick)
+                    v.spacer("gap", .Fill, .Fixed { pt: 4.0 })
                 }
+            }
+            ui.kit.select(mut v, "select", label, options, .Some(chosen), open && !up, .Dark, .Toggle(list), pick)
+            if open {
+                v.key(.Escape, ui.Mods {}, .Toggle(list))
+                // Tab only comes to an open list after the rest of the page: the arrows move in it.
+                // At the ends too, or the key would move the focus.
+                v.key(.Up, ui.Mods {}, .Step(list, chosen.saturating_sub(1)))
+                v.key(.Down, ui.Mods {}, .Step(list, if chosen + 1 < options.len() { chosen + 1 } else { chosen }))
+                v.key(.Enter, ui.Mods {}, .Toggle(list))
             }
         }
     }
@@ -474,17 +514,15 @@ priv fn updates(f: Face, mut v: ui.View<Msg>) {
             put(mut v, "none", l.say(why), 13.0, ui.FACE_REGULAR, MUTED)
             return
         }
-        put(mut v, "often", l.say(.LookFor), 13.0, ui.FACE_MEDIUM, MUTED)
-        v.row("frequency", ui.Box { gap: 4.0 }) { mut v =>
-            for n in 0..FREQUENCIES.len() {
-                let h = FREQUENCIES[n]
-                let label = if h == 0 { l.say(.Manual) } else { "$h h" }
-                button(mut v, "f$h", label, if h == w.update_every_h { .Primary } else { .Secondary }, false, false, .SetFrequency(h))
-            }
+        let periods: Vec<str> = []
+        let chosen: u64 = 0
+        for n in 0..FREQUENCIES.len() {
+            let h = FREQUENCIES[n]
+            periods.push(if h == 0 { l.say(.Manual) } else { l.count(.EveryHours, h) })
+            if h == w.update_every_h { chosen = n }
         }
-        let how = if w.update_every_h == 0 { l.with(.OnlyWhenAsked, l.say(.UpdateNow)) } else {
-            "${l.count(.EveryHours, w.update_every_h)} ${l.say(.StartsAlone)}"
-        }
+        choice(f, mut v, .Frequency, l.say(.LookFor), periods, chosen) { n => line(.Frequency, n) }
+        let how = if w.update_every_h == 0 { l.with(.OnlyWhenAsked, l.say(.UpdateNow)) } else { l.say(.StartsAlone) }
         put(mut v, "how", how, 13.0, ui.FACE_REGULAR, MUTED)
         let (said, color) = match w.search {
             .NotYet => ("", MUTED)

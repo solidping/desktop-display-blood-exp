@@ -119,7 +119,16 @@ pub fn action_task(w: std.sync.Shared<std.sync.Mutex<World>>, queue: std.sync.Ch
 /// What the window's messages change, and what they ask for in `f.out`.
 pub fn on_message(mut f: Face, move msg: Msg) {
     let a = f.world.account.clone()
+    let open = f.open
+    // Whatever else the user does closes the list. Time does not.
+    if !(msg is .Tick) { f.open = .None }
     match move msg {
+        .Toggle(list) => if open != .Some(list) { f.open = .Some(list) }
+        .CloseList => ()
+        .Step(list, n) => {
+            on_message(mut f, line(list, n))
+            f.open = .Some(list)
+        }
         .Tick => ()
         .Open(url) => f.out.push(.Open(url))
         .OpenIncident(uid) => f.out.push(.Open("${a.server}/d/orgs/${a.org}/incidents/$uid"))

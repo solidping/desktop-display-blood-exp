@@ -365,9 +365,9 @@ pub fn texts(w: Word) -> [str; 8] {
             "Só quando você clica em “%s”.", "Tylko gdy klikniesz „%s”.", "Alleen als je op ‘%s’ klikt."
         ]
         .EveryHours => [
-            "Every hour.|Every %s hours.", "Toutes les heures.|Toutes les %s heures.",
-            "Jede Stunde.|Alle %s Stunden.", "Cada hora.|Cada %s horas.", "Ogni ora.|Ogni %s ore.",
-            "A cada hora.|A cada %s horas.", "Co godzinę.|Co %s godziny.|Co %s godzin.", "Elk uur.|Elke %s uur."
+            "Every hour|Every %s hours", "Toutes les heures|Toutes les %s heures",
+            "Jede Stunde|Alle %s Stunden", "Cada hora|Cada %s horas", "Ogni ora|Ogni %s ore",
+            "A cada hora|A cada %s horas", "Co godzinę|Co %s godziny|Co %s godzin", "Elk uur|Elke %s uur"
         ]
         .StartsAlone => [
             "The new version starts by itself, while nobody uses the computer or this window is closed.",
