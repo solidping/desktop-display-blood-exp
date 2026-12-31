@@ -9,6 +9,8 @@ window for macOS and Linux. No browser and no Electron: one 3 MB program.
 
 ![Two open incidents](docs/incidents.png)
 
+![The smallest window: the state, the five counts and the start of the incidents](docs/smallest.png)
+
 ![The icon in the tray of a Linux desktop, with its menu](docs/tray.png)
 
 ## What it does

@@ -132,6 +132,12 @@ enum Look { Primary, Secondary, Ghost }
 
 /// A button in the colours of SolidPing. The kit's own accent is red, which means "down" here.
 priv fn button(mut v: ui.View<Msg>, key: str, label: str, look: Look, large: bool, disabled: bool, move msg: Msg) {
+    button_of(mut v, key, label, look, if large { 42.0 } else { 30.0 }, disabled, move msg)
+}
+
+/// A button of this height: 42 on a line of its own, 30 in one, 24 in the top bar.
+priv fn button_of(mut v: ui.View<Msg>, key: str, label: str, look: Look, height: f32, disabled: bool, move msg: Msg) {
+    let large = height > 30.0
     let (bg, hover) = match look {
         .Primary => (rgb(PRIMARY_FILL), rgb(PRIMARY))
         .Secondary => (rgb(INPUT), rgb(PRIMARY_FILL))
@@ -141,10 +147,11 @@ priv fn button(mut v: ui.View<Msg>, key: str, label: str, look: Look, large: boo
     let s = v.style(ui.Style {
         font: ui.Font.aligned(if large { 15.0 } else { 13.0 }, ui.FACE_MEDIUM, .Center), bg: .Some(bg)
         hover_bg: if disabled { .None } else { .Some(hover) }, color: .Some(rgb(if disabled { MUTED } else { FG }))
-        radius: 8.0, pad: if large { ui.Insets.xy(16.0, 11.0) } else { ui.Insets.xy(12.0, 6.0) }, focus_for: id
+        radius: if height < 30.0 { 6.0 } else { 8.0 }, focus_for: id
+        pad: if large { ui.Insets.xy(16.0, 11.0) } else { ui.Insets.xy(12.0, (height - 18.0) / 2.0) }
     })
     let w: ui.Sizing = if large { .Fill } else { .Hug }
-    let h: ui.Sizing = .Fixed { pt: if large { 42.0 } else { 30.0 } }
+    let h: ui.Sizing = .Fixed { pt: height }
     if disabled { v.text_box(key, label, w, h, s) } else { v.button_box(key, label, w, h, s, move msg) }
 }
 
@@ -183,9 +190,9 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
         .Stale => l.say(.NotLive)
         .Lost => l.say(.NotReached)
     }
-    // macOS draws the buttons of the window over its content.
+    // macOS draws the buttons of the window over its content: a bar of 30 has its text on their line.
     let left: f32 = if std.os.target() is .MacOs { 84.0 } else { 20.0 }
-    let bar = v.style(ui.Style { pad: ui.Insets { left, ..ui.Insets.xy(20.0, 12.0) } })
+    let bar = v.style(ui.Style { pad: ui.Insets { left, ..ui.Insets.xy(20.0, 3.0) } })
     let dot = v.style(ui.Style { bg: .Some(rgb(color)), corners: .Circle })
     v.row("top", ui.Box { gap: 8.0, align: .Center, style: bar }) { mut v =>
         v.rect("dot", ui.Box { style: dot, ..ui.Box.fixed(9.0, 9.0) })
@@ -198,13 +205,13 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
             v.text_box("heard", heard, .Fixed { pt: 40.0 }, .Hug, s)
             v.describe_label(l.with(.LastData, heard))
         }
-        button(mut v, "dashboard", l.say(.Dashboard), .Ghost, false, false, .OpenDashboard)
+        button_of(mut v, "dashboard", l.say(.Dashboard), .Ghost, 24.0, false, .OpenDashboard)
         // The way back is where the way in was, and as wide: nothing moves in the bar.
         let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
         let wide = std.num.max(v.measure_text(l.say(.Settings), font), v.measure_text(l.say(.Back), font))
         v.col("way", ui.Box { w: .Hug, min_w: std.f32.ceil(wide) + 25.0, align: .Center }) { mut v =>
-            if f.settings { button(mut v, "back", l.say(.Back), .Secondary, false, false, .CloseSettings) } else {
-                button(mut v, "settings", l.say(.Settings), .Ghost, false, false, .OpenSettings)
+            if f.settings { button_of(mut v, "back", l.say(.Back), .Secondary, 24.0, false, .CloseSettings) } else {
+                button_of(mut v, "settings", l.say(.Settings), .Ghost, 24.0, false, .OpenSettings)
             }
         }
     }
@@ -328,7 +335,7 @@ priv fn hero(f: Face, fresh: Freshness, mut v: ui.View<Msg>) {
 priv fn tiles(f: Face, mut v: ui.View<Msg>) {
     let l = f.world.lang()
     let b = f.world.board
-    v.row("tiles", ui.Box { gap: 10.0 }) { mut v =>
+    v.row("tiles", ui.Box { gap: 8.0 }) { mut v =>
         tile(mut v, "up", b.up, l.say(.Up), .Up)
         tile(mut v, "down", b.down, l.say(.Down), .Down)
         tile(mut v, "degraded", b.degraded, l.say(.Degraded), .Degraded)
@@ -339,10 +346,11 @@ priv fn tiles(f: Face, mut v: ui.View<Msg>) {
 
 priv fn tile(mut v: ui.View<Msg>, key: str, n: u64, word: str, status: Status) {
     let t = status_tone(status)
-    let s = v.style(ui.Style { bg: .Some(rgb(PANEL)), radius: 12.0, pad: ui.Insets.xy(14.0, 12.0) })
+    // The longest words of every language fit in the smallest window.
+    let s = v.style(ui.Style { bg: .Some(rgb(PANEL)), radius: 12.0, pad: ui.Insets { right: 4.0, ..ui.Insets.xy(10.0, 12.0) } })
     v.col(key, ui.Box { gap: 4.0, style: s }) { mut v =>
         put(mut v, "n", "$n", 24.0, ui.FACE_SEMIBOLD, if n == 0 { MUTED } else { t.ink })
-        put(mut v, "w", word, 12.0, ui.FACE_MEDIUM, MUTED)
+        put_line(mut v, "w", word, 11.0, ui.FACE_MEDIUM, MUTED)
     }
 }
 
@@ -429,10 +437,13 @@ priv fn settings(f: Face, mut v: ui.View<Msg>) {
 
 priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
     let page = v.style(ui.Style { pad: ui.Insets.all(32.0) })
-    v.col("sign", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center, style: page }) { mut v =>
-        account(f, mut v)
-        v.col("version", ui.Box { max_w: 420.0 }) { mut v =>
-            put(mut v, "v", f.world.lang().with(.VersionN, VERSION), 12.0, ui.FACE_REGULAR, MUTED)
+    // A small window scrolls it.
+    v.scroll("sign-scroll", ui.Box { h: .Fill }) { mut v =>
+        v.col("sign", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center, style: page }) { mut v =>
+            account(f, mut v)
+            v.col("version", ui.Box { max_w: 420.0 }) { mut v =>
+                put(mut v, "v", f.world.lang().with(.VersionN, VERSION), 12.0, ui.FACE_REGULAR, MUTED)
+            }
         }
     }
 }
