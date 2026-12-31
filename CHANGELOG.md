@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* websocket debug mode ([#22](https://github.com/solidping/desktop-display-blood-exp/issues/22)) ([b3273c9](https://github.com/solidping/desktop-display-blood-exp/commit/b3273c938a83099cf1ab153a2e28eb6521691e71))
+
 ## [0.7.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.6.0...v0.7.0) (2026-12-31)
 
 
