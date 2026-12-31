@@ -9,6 +9,7 @@ server is heard, a colour always with an icon and a word, incidents above failin
 ## Layout
 
 - `link.blood`: the task that follows the websocket. A message says what changed, `api.blood` reads it again.
+- `wire.blood`: the websocket debug mode, its lines and where its list is. `trace` in `link.blood` feeds it: a new message sent or received goes through it.
 - `actions.blood`: the task for what the user asks (acknowledge, sign in, open a link), and `on_message`.
 - `state.blood`: what the tasks and the window share, behind one mutex. `model.blood`: incidents and checks.
 - `view.blood`: the window. `main.blood`: the loop that copies the shared state when its version moved.

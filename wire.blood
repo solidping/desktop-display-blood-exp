@@ -1,0 +1,98 @@
+/// The websocket debug mode: every message sent and received, as the window and the console show it.
+namespace display
+
+/// The most lines the window keeps. The console has them all.
+pub const WIRE_LINES: u64 = 1000
+/// Characters of a line: what the smallest window shows. A longer message takes several lines.
+pub const WIRE_COLUMNS: u64 = 56
+
+@derive(Copy, Eq, Show)
+pub enum Way { Sent, Received, Note }
+
+/// One line of a message. The next lines of a long one have no time.
+@derive(Eq, Show)
+pub struct WireLine { pub at: str, pub way: Way, pub text: str }
+
+/// `text` on one line, without what could drive a terminal: it comes from the server.
+pub fn plain(text: str) -> str {
+    let out = ""
+    for c: u32 in text.chars() {
+        if c < 0x20 || (c >= 0x7F && c < 0xA0) { out.push(" ") } else { out.push_char(std.text.Char(c)) }
+    }
+    out
+}
+
+/// Cuts a message into lines of `WIRE_COLUMNS` characters.
+pub fn wire_lines(at: str, way: Way, text: str) -> Vec<WireLine> {
+    let out: Vec<WireLine> = []
+    let line = ""
+    let length: u64 = 0
+    for c: u32 in text.chars() {
+        if length == WIRE_COLUMNS {
+            out.push(WireLine { at: if out.is_empty() { at.clone() } else { "" }, way, text: std.mem.replace(mut line, "") })
+            length = 0
+        }
+        line.push_char(std.text.Char(c))
+        length += 1
+    }
+    out.push(WireLine { at: if out.is_empty() { at.clone() } else { "" }, way, text: move line })
+    out
+}
+
+/// Keeps a message, the newest first, while the debug mode is on.
+pub fn World.record(mut s: World, at: str, way: Way, text: str) {
+    if !s.show_wire { return }
+    let lines = wire_lines(at, way, text)
+    s.wire_total += lines.len()
+    for old in s.wire { if lines.len() < WIRE_LINES { lines.push(old.clone()) } }
+    lines.truncate(WIRE_LINES)
+    s.wire = move lines
+    s.version += 1
+}
+
+/// Turns the debug mode on or off. Off forgets the messages.
+pub fn World.set_wire(mut s: World, on: bool) {
+    s.show_wire = on
+    s.wire = []
+    s.version += 1
+}
+
+/// The console's word for a way.
+pub fn Way.label(way: Way) -> str {
+    match way {
+        .Sent => "sent    "
+        .Received => "received"
+        .Note => "note    "
+    }
+}
+
+/// The time of the computer, as 21:34:05.
+pub fn clock_text(seconds: i64) -> str {
+    let day = std.i64.rem_floor(seconds, 86_400)
+    let out = ""
+    for part in [day / 3600, day / 60 % 60, day % 60] {
+        if !out.is_empty() { out.push(":") }
+        if part < 10 { out.push("0") }
+        out.push("$part")
+    }
+    out
+}
+
+pub const WIRE_ROW: f32 = 18.0
+/// Rows on the screen at once.
+pub const WIRE_VIEW: u64 = 11
+
+/// How far down the list can go, in points.
+pub fn wire_most(count: u64) -> f32 { if count > WIRE_VIEW { (count - WIRE_VIEW).to_f32() * WIRE_ROW } else { 0.0 } }
+
+/// Where the list is after `more` lines at its top: the ones on the screen stay, unless the list was at its top.
+pub fn wire_kept(top: f32, more: u64, count: u64) -> f32 {
+    wire_moved(top, if top > 0.0 { more.to_f32() * WIRE_ROW } else { 0.0 }, count)
+}
+
+/// Where the list is after a move of `dy`.
+pub fn wire_moved(top: f32, dy: f32, count: u64) -> f32 {
+    let to = top + dy
+    let most = wire_most(count)
+    if to < 0.0 { 0.0 } else if to > most { most } else { to }
+}

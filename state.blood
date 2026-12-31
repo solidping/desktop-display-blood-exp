@@ -38,6 +38,11 @@ pub struct World {
     pub heard: i64 = 0
     /// Show the seconds since then.
     pub show_heard: bool = true
+    /// The websocket debug mode, and its lines, the newest first.
+    pub show_wire: bool = false
+    pub wire: Vec<WireLine> = []
+    /// How many lines there were in all, so that a list that is scrolled stays where it is.
+    pub wire_total: u64 = 0
     pub loaded: bool = false
     pub board: Board = Board {}
     pub problem: Option<Phrase> = Option.None
@@ -135,6 +140,7 @@ pub fn World.switch_account(mut s: World, move account: Account) {
     s.known = []
     s.alerts = []
     s.busy = []
+    s.wire = []
     s.version += 1
 }
 

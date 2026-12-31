@@ -3,13 +3,14 @@ namespace display
 
 @derive(Eq)
 pub enum Command {
-    /// Another account, or none. The main loop does this one and the next seven itself.
+    /// Another account, or none. The main loop does this one and the next eight itself.
     Switch(Account)
     CancelSignIn
     Restart
     Quit
     SetFrequency(u64)
     ShowHeard(bool)
+    ShowWire(bool)
     SetLanguage(Option<Lang>)
     UpdateNow
     Acknowledge { account: Account, uid: str, on: bool }
@@ -110,7 +111,7 @@ pub fn action_task(w: std.sync.Shared<std.sync.Mutex<World>>, queue: std.sync.Ch
             }
             .SignIn { server } => sign_in_with_browser(w, server)
             .Open(url) => open_link(url)
-            .Switch(_) | .CancelSignIn | .Restart | .Quit | .SetFrequency(_) | .ShowHeard(_) | .SetLanguage(_) | .UpdateNow => ()
+            .Switch(_) | .CancelSignIn | .Restart | .Quit | .SetFrequency(_) | .ShowHeard(_) | .ShowWire(_) | .SetLanguage(_) | .UpdateNow => ()
             .Notify(a) => run_program(["notify-send", "--app-name=SolidPing", "--urgency=critical", "--", a.title, a.body])
         }
     }
@@ -137,6 +138,8 @@ pub fn on_message(mut f: Face, move msg: Msg) {
         .Restart => f.out.push(.Restart)
         .SetFrequency(every_h) => f.out.push(.SetFrequency(every_h))
         .ShowHeard(on) => f.out.push(.ShowHeard(on))
+        .ShowWire(on) => f.out.push(.ShowWire(on))
+        .ScrollWire(dy) => f.wire_top = wire_moved(f.wire_top, dy, f.world.wire.len())
         .SetLanguage(l) => f.out.push(.SetLanguage(l))
         .UpdateNow => f.out.push(.UpdateNow)
         .OpenReleases => f.out.push(.Open(RELEASES))

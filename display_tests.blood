@@ -352,3 +352,46 @@ test "one list is open at most, and anything else closes it" {
     on_message(mut f, .CloseSettings)
     assert f.open.is_none()
 }
+
+test "the websocket debug mode keeps the newest lines, and nothing when it is off" {
+    let w = World {}
+    w.record("10:00:00", .Received, "{}")
+    assert w.wire.is_empty() && w.version == 0
+    w.set_wire(true)
+    w.record("10:00:00", .Sent, "a")
+    // Two lines: the first has the time.
+    let long = ""
+    for _ in 0..WIRE_COLUMNS + 1 { long.push("é") }
+    w.record("10:00:01", .Received, long)
+    assert w.wire.len() == 3 && w.wire_total == 3
+    assert w.wire[0].at == "10:00:01" && w.wire[1] == WireLine { at: "", way: .Received, text: "é" }
+    assert w.wire[2] == WireLine { at: "10:00:00", way: .Sent, text: "a" }
+    for n in 0..WIRE_LINES + 5 { w.record("10:00:02", .Received, "$n") }
+    assert w.wire.len() == WIRE_LINES && w.wire[0].text == "${WIRE_LINES + 4}"
+    w.switch_account(Account {})
+    assert w.wire.is_empty() && w.show_wire
+    w.record("10:00:03", .Sent, "b")
+    w.set_wire(false)
+    assert w.wire.is_empty()
+}
+
+test "a message cannot drive the terminal" {
+    assert plain("a\u{1b}[31m\nb\u{9b}é") == "a [31m b é"
+}
+
+test "the time of a message" {
+    assert clock_text(0) == "00:00:00"
+    assert clock_text(86_399) == "23:59:59"
+    assert clock_text(-1) == "23:59:59"
+    assert clock_text(1_000_000_000) == "01:46:40"
+}
+
+test "the list of the messages stays within its ends, and still while new ones arrive" {
+    assert wire_moved(0.0, 50.0, WIRE_VIEW) == 0.0
+    assert wire_moved(0.0, 500.0, WIRE_VIEW + 2) == 2.0 * WIRE_ROW
+    assert wire_moved(10.0, -50.0, 100) == 0.0
+    // At the top, the newest shows. Further down, the rows on the screen do not move.
+    assert wire_kept(0.0, 3, 100) == 0.0
+    assert wire_kept(20.0, 3, 100) == 20.0 + 3.0 * WIRE_ROW
+    assert wire_kept(20.0, 0, 0) == 0.0
+}

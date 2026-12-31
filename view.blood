@@ -27,6 +27,9 @@ pub enum Msg {
     /// Chooses this line of the list, which stays open.
     Step(Dropdown, u64)
     ShowHeard(bool)
+    /// The websocket debug mode.
+    ShowWire(bool)
+    ScrollWire(f32)
     /// None follows the computer.
     SetLanguage(Option<Lang>)
     UpdateNow
@@ -47,6 +50,8 @@ pub struct Face {
     pub settings: bool = false
     /// At most one list is open.
     pub open: Option<Dropdown> = Option.None
+    /// How far down the list of the websocket messages is, in points.
+    pub wire_top: f32 = 0.0
     /// Closed means hidden while the tray has an icon to open it again.
     pub visible: bool = true
     pub has_tray: bool = false
@@ -254,6 +259,7 @@ priv fn board(f: Face, mut v: ui.View<Msg>) {
             if !w.loaded {
                 let body = if w.problem is .Some(p) { p.say(l) } else { l.say(.ReadingBoard) }
                 banner(mut v, "wait", l.say(.ConnectingToServer), body, Tone { ink: PRIMARY, tint: PANEL, icon: "arrow.clockwise" })
+                wire(f, mut v)
                 return
             }
             if fresh == Freshness.Stale || fresh == Freshness.Lost {
@@ -265,6 +271,7 @@ priv fn board(f: Face, mut v: ui.View<Msg>) {
             tiles(f, mut v)
             incidents(f, mut v)
             checks(f, mut v)
+            wire(f, mut v)
             put(mut v, "version", l.with(.VersionN, VERSION), 12.0, ui.FACE_REGULAR, MUTED)
         }
     }
@@ -419,6 +426,66 @@ priv fn row(mut v: ui.View<Msg>, n: u64, t: Tone, name: str, below: str, strong:
     }
 }
 
+/// The websocket debug mode: the messages, the newest first. Only the rows on the screen exist.
+priv fn wire(f: Face, mut v: ui.View<Msg>) {
+    let w = f.world
+    if !w.show_wire { return }
+    let l = w.lang()
+    let count = w.wire.len()
+    section(mut v, "wire-title", l.say(.WireTitle))
+    let panel = v.style(ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 10.0) })
+    if count == 0 {
+        v.col("wire", ui.Box { style: panel }) { mut v => put(mut v, "none", l.say(.WireNone), 13.0, ui.FACE_REGULAR, MUTED) }
+        return
+    }
+    let heights: Vec<i64> = []
+    let heads: Vec<bool> = []
+    for _ in 0..count { heights.push(ui.engine.units(WIRE_ROW)); heads.push(false) }
+    let high = WIRE_VIEW.to_f32() * WIRE_ROW
+    let list = ui.VList.from(count, 0, heights, heads, high, 2.0 * WIRE_ROW)
+    let _ = list.scroll_by(f.wire_top)
+    let at = list.shown()
+    v.row("wire", ui.Box { gap: 8.0, style: panel }) { mut v =>
+        v.list("rows", ui.Box { h: .Fixed { pt: high } }, at) { mut v =>
+            for n in at.first..at.end { wire_row(mut v, n, w.wire[n]) }
+        }
+        let most = wire_most(count)
+        if most > 0.0 {
+            // Where the rows are among all of them.
+            let long = std.f32.max(high * high / (count.to_f32() * WIRE_ROW), 16.0)
+            let bar = v.style(ui.Style { bg: .Some(rgb(MUTED)), radius: 2.0 })
+            v.col("bar", ui.Box { w: .Fixed { pt: 4.0 }, h: .Fixed { pt: high } }) { mut v =>
+                v.spacer("over", .Fill, .Fixed { pt: (high - long) * f.wire_top / most })
+                v.col("thumb", ui.Box { h: .Fixed { pt: long }, style: bar }) { mut _v => () }
+            }
+        }
+    }
+    let top = f.wire_top
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move e =>
+        match e.kind {
+            // At its end, the list leaves the wheel to the page.
+            .Wheel { dy, .. } => if wire_moved(top, dy, count) == top { .Pass } else { .Send(.ScrollWire(dy)) }
+            _ => .Pass
+        }
+    }
+}
+
+priv fn wire_row(mut v: ui.View<Msg>, n: u64, line: WireLine) {
+    let (icon, color) = match line.way {
+        .Sent => ("arrow.up", PRIMARY)
+        .Received => ("arrow.down", OK)
+        .Note => ("", MUTED)
+    }
+    v.row("$n", ui.Box { h: .Fixed { pt: WIRE_ROW }, gap: 6.0, align: .Center }) { mut v =>
+        let s = v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.sized(11.0, ui.FACE_MONO) })
+        v.text_box("at", line.at, .Fixed { pt: 56.0 }, .Fixed { pt: 15.0 }, s)
+        v.col("way", ui.Box { w: .Fixed { pt: 14.0 } }) { mut v =>
+            if !line.at.is_empty() && !icon.is_empty() { symbol(mut v, "i", icon, 10.0, color) }
+        }
+        put_line(mut v, "text", line.text, 11.0, ui.FACE_MONO, if line.way == .Note { MUTED } else { FG })
+    }
+}
+
 /// Under the top bar, which has the way back.
 priv fn settings(f: Face, mut v: ui.View<Msg>) {
     let page = v.style(ui.Style { pad: ui.Insets.xy(32.0, 24.0) })
@@ -431,6 +498,7 @@ priv fn settings(f: Face, mut v: ui.View<Msg>) {
             language(f, mut v)
             contact(f, mut v)
             updates(f, mut v)
+            debug(f, mut v)
         }
     }
 }
@@ -501,15 +569,22 @@ priv fn choice(f: Face, mut v: ui.View<Msg>, list: Dropdown, label: str, options
 
 /// Whether the top bar counts the seconds since the last word from the server.
 priv fn contact(f: Face, mut v: ui.View<Msg>) {
+    on_off(f, mut v, "contact", .ShowHeard, .WhatHeard, f.world.show_heard) { on => .ShowHeard(on) }
+}
+
+priv fn debug(f: Face, mut v: ui.View<Msg>) {
+    on_off(f, mut v, "debug", .WireMode, .WhatWire, f.world.show_wire) { on => .ShowWire(on) }
+}
+
+priv fn on_off(f: Face, mut v: ui.View<Msg>, key: str, label: Word, what: Word, on: bool, pick: |bool| -> Msg) {
     let l = f.world.lang()
-    let on = f.world.show_heard
-    v.col("contact", ui.Box { gap: 4.0, max_w: 420.0 }) { mut v =>
+    v.col(key, ui.Box { gap: 4.0, max_w: 420.0 }) { mut v =>
         v.row("choice", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-            put_line(mut v, "label", l.say(.ShowHeard), 13.0, ui.FACE_MEDIUM, FG)
-            button(mut v, "off", l.say(.Off), if on { .Secondary } else { .Primary }, false, false, .ShowHeard(false))
-            button(mut v, "on", l.say(.On), if on { .Primary } else { .Secondary }, false, false, .ShowHeard(true))
+            put_line(mut v, "label", l.say(label), 13.0, ui.FACE_MEDIUM, FG)
+            button(mut v, "off", l.say(.Off), if on { .Secondary } else { .Primary }, false, false, pick(false))
+            button(mut v, "on", l.say(.On), if on { .Primary } else { .Secondary }, false, false, pick(true))
         }
-        put(mut v, "what", l.say(.WhatHeard), 13.0, ui.FACE_REGULAR, MUTED)
+        put(mut v, "what", l.say(what), 13.0, ui.FACE_REGULAR, MUTED)
     }
 }
 
