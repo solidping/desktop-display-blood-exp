@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.8.0...v0.9.0) (2026-12-31)
+
+
+### Features
+
+* receive nothing while no check changes ([#24](https://github.com/solidping/desktop-display-blood-exp/issues/24)) ([4cd4966](https://github.com/solidping/desktop-display-blood-exp/commit/4cd49667fb02311c21804d2a29bd8717515942fe))
+
 ## [0.8.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.7.0...v0.8.0) (2026-12-31)
 
 
