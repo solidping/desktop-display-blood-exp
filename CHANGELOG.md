@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+
+### Features
+
+* **Eight languages:** the window, the notifications, the tray menu and the errors are in English, French, German, Spanish, Italian, Portuguese (Brazil), Polish or Dutch. The program follows the language of the computer. Names, regions and reasons stay as the server sends them ([#16](https://github.com/solidping/desktop-display-blood-exp/issues/16)) ([249c882](https://github.com/solidping/desktop-display-blood-exp/commit/249c882ea943377511a356b8cb07d14316279868))
+* **Choice of the language:** Settings has a choice that wins over the language of the computer. It applies at once and is saved ([#16](https://github.com/solidping/desktop-display-blood-exp/issues/16)) ([249c882](https://github.com/solidping/desktop-display-blood-exp/commit/249c882ea943377511a356b8cb07d14316279868))
+
 ## [0.4.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
