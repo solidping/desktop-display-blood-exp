@@ -90,8 +90,10 @@ test "only web addresses are opened" {
 }
 
 test "durations" {
-    assert duration_text(12) == "<1 min"
-    assert duration_text(720) == "12 min"
+    assert duration_text(.English, 12) == "<1 min"
+    assert duration_text(.English, 720) == "12 min"
+    assert duration_text(.English, 187_200) == "2 d 4 h"
+    assert duration_text(.French, 187_200) == "2 j 4 h"
 }
 
 test "an acknowledgement goes to the server of the account, once" {
@@ -163,7 +165,7 @@ test "the tray says the state in one sentence, and is green only while the serve
     w.board.incidents.push(Incident { uid: "i1", kind: .Down })
     w.board.incidents.push(Incident { uid: "i2", kind: .Minor, acknowledged: 5 })
     w.board.incidents_total = 2
-    assert glance(w, 100) == (Glance.Down, 1, "2 open incidents, 1 not acknowledged")
+    assert glance(w, 100) == (Glance.Down, 1, "2 open incidents · 1 not acknowledged")
 }
 
 test "the worst incident gives the colour, not the newest" {
@@ -260,4 +262,73 @@ test "the last contact counts while the server is heard" {
     w.show_heard = false
     assert heard_text(w, 1012) == ""
     assert heard_text(World {}, 5) == ""
+}
+
+priv fn holes(text: str) -> u64 {
+    let n: u64 = 0
+    for part in text.split("%") { if part.starts_with("s") { n += 1 } }
+    n
+}
+
+test "every text is in every language, with the same hole" {
+    for w in Word.values() {
+        let all = texts(w)
+        let first = ""
+        for form in all[0].split("|") { first = "$form" }
+        for text in all {
+            assert !text.is_empty()
+            let last = ""
+            for form in text.split("|") {
+                assert !form.is_empty()
+                last = "$form"
+            }
+            assert holes(last) == holes(first) && holes(last) <= 1
+        }
+    }
+}
+
+test "plurals" {
+    assert Lang.English.count(.OpenIncidents, 1) == "1 open incident"
+    assert Lang.English.count(.OpenIncidents, 0) == "0 open incidents"
+    assert Lang.French.count(.ChecksUp, 0) == "0 sonde OK"
+    assert Lang.German.count(.NotAcknowledged, 3) == "3 nicht bestätigt"
+    assert Lang.Polish.count(.OpenIncidents, 1) == "1 otwarty incydent"
+    assert Lang.Polish.count(.OpenIncidents, 3) == "3 otwarte incydenty"
+    assert Lang.Polish.count(.OpenIncidents, 5) == "5 otwartych incydentów"
+    assert Lang.Polish.count(.OpenIncidents, 12) == "12 otwartych incydentów"
+    assert Lang.Polish.count(.OpenIncidents, 22) == "22 otwarte incydenty"
+    assert Lang.Polish.count(.EveryHours, 1) == "Co godzinę."
+    assert Lang.English.count(.AllAcknowledged, 2) == "All acknowledged"
+}
+
+test "the language of a computer" {
+    assert read_lang("fr_FR.UTF-8") == .Some(Lang.French)
+    assert read_lang("pt-BR") == .Some(Lang.Portuguese)
+    assert read_lang("de") == .Some(Lang.German)
+    for other in ["", "C", "C.UTF-8", "ja_JP.UTF-8", "fil"] { assert read_lang(other).is_none() }
+    for l in LANGS { assert read_lang(l.code()) == .Some(l) }
+}
+
+test "the choice of a language wins over the computer, and also for what is said later" {
+    let w = World { system: .French, problem: .Some(Phrase { word: .HttpStatus, arg: "502" }) }
+    assert glance(w, 0).2 == "Non connecté"
+    assert w.problem is .Some(p) && p.say(w.lang()) == "Le serveur a répondu HTTP 502"
+    w.language = .Some(.German)
+    assert glance(w, 0).2 == "Nicht angemeldet"
+    assert w.problem is .Some(p) && p.say(w.lang()) == "Der Server antwortete mit HTTP 502"
+    let f = Face {}
+    on_message(mut f, .SetLanguage(.Some(.Dutch)))
+    assert f.out[0] == Command.SetLanguage(.Some(.Dutch))
+}
+
+test "a notification in the language of the user" {
+    let w = World { system: .French }
+    w.keep(with_incidents([]))
+    w.keep(with_incidents([incident(5, 0)]))
+    w.keep(with_incidents([]))
+    w.seen = 9
+    w.keep(with_incidents([incident(5, 0)]))
+    assert w.alerts[0].title == "En panne\u{a0}: Acme website"
+    assert w.alerts[0].body == "timeout (Paris)"
+    assert w.alerts[1].title == "En panne à nouveau\u{a0}: Acme website"
 }

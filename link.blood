@@ -112,8 +112,8 @@ priv fn failed(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, e: ApiErro
     update(w, |mut s| {
         if s.epoch == epoch {
             if refused { s.access_lost = true }
-            if refused || s.problem != message {
-                s.problem = message.clone()
+            if refused || s.problem != .Some(message.clone()) {
+                s.problem = .Some(message.clone())
                 s.version += 1
             }
         }

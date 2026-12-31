@@ -15,6 +15,7 @@ priv fn dispatch(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.C
         .Quit => { update(w, |mut s| { s.quit = true }); return }
         .SetFrequency(every_h) => { update(w, |mut s| { s.update_every_h = every_h; s.version += 1 }); return }
         .ShowHeard(on) => { update(w, |mut s| { s.show_heard = on; s.version += 1 }); return }
+        .SetLanguage(l) => { update(w, |mut s| { s.language = l; s.version += 1 }); return }
         .UpdateNow => { update(w, |mut s| { s.update_asked = true; s.version += 1 }); return }
         .SignIn { .. } => update(w, |mut s| { s.sign_in = .Starting; s.epoch += 1; s.version += 1 })
         .Acknowledge { uid, .. } => update(w, |mut s| { s.busy.push(uid.clone()); s.version += 1 })
@@ -58,7 +59,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
     face.server.set(server)
     // The icon of a program that starts closed needs a moment to appear.
     let icon_by = std.sys.Clock.now() + ICON_NS
-    let choices = std.sync.Shared.with_mutex<World, (u64, bool)>(w, |mut s| (s.update_every_h, s.show_heard))
+    let choices = std.sync.Shared.with_mutex<World, (u64, bool, Option<Lang>)>(w, |mut s| (s.update_every_h, s.show_heard, s.language))
     let counted = ""
     let drawn: Option<u64> = .None
     let saved_epoch: u64 = 0
@@ -66,6 +67,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
     let badge: u64 = 0
     let shown = true
     let told: Option<(Glance, u64, str)> = .None
+    let menu: Option<Lang> = .None
     TraySys.start()
     defer TraySys.stop()
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
@@ -120,9 +122,9 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
                     write_account(dir, saved.server, saved.token)
                 }
             }
-            if (world.update_every_h, world.show_heard) != choices {
-                choices = (world.update_every_h, world.show_heard)
-                if settings_dir() is .Some(dir) { write_choices(dir, choices.0, choices.1) }
+            if (world.update_every_h, world.show_heard, world.language) != choices {
+                choices = (world.update_every_h, world.show_heard, world.language)
+                if settings_dir() is .Some(dir) { write_choices(dir, choices.0, choices.1, if choices.2 is .Some(l) { l.code() } else { "" }) }
             }
             let waiting = world.board.unacknowledged()
             if waiting != badge {
@@ -148,6 +150,11 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
         if count != counted {
             counted = count
             r.invalidate(ui.app.MAIN)
+        }
+        let l = face.world.lang()
+        if menu != .Some(l) {
+            TraySys.name(std.bytes.of_str(l.say(.Open)).view_of(), std.bytes.of_str(l.say(.Quit)).view_of())
+            menu = .Some(l)
         }
         let now = glance(face.world, face.now)
         if told != .Some(now.clone()) {
@@ -177,6 +184,7 @@ priv fn run(saved: Saved, program: str, from: Option<Resume>) -> Option<Resume>
     let w = std.sync.Shared.new_mutex<World>(World {
         account: Account { server: saved.server.clone(), token: saved.token.clone(), org: "" }
         update_every_h: saved.update_every_h, show_heard: saved.show_heard, no_updates: no_updates(program)
+        language: read_lang(saved.language), system: system_lang()
     })
     if from is .Some(r) && r.server == saved.server {
         std.sync.Shared.with_mutex<World, ()>(w, |mut s| { s.seen = r.seen; s.known = r.known.clone() })

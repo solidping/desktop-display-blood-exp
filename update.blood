@@ -168,11 +168,11 @@ priv fn check(program: str, than: str) -> Option<str>
 }
 
 /// Why this program never updates itself, or nothing when it does.
-pub fn no_updates(program: str) -> str needs { std.sys.Env } {
-    if PLATFORM.is_empty() { return "This build does not update itself. Install a new version by hand." }
-    if std.sys.Env.var_non_empty("SOLIDPING_DISPLAY_UPDATE") == .Some("off") { return "SOLIDPING_DISPLAY_UPDATE turns the updates off." }
-    if program.is_empty() { return "This program cannot find its own file, so it cannot update itself." }
-    ""
+pub fn no_updates(program: str) -> Option<Word> needs { std.sys.Env } {
+    if PLATFORM.is_empty() { return .Some(.NotInBuild) }
+    if std.sys.Env.var_non_empty("SOLIDPING_DISPLAY_UPDATE") == .Some("off") { return .Some(.TurnedOff) }
+    if program.is_empty() { return .Some(.NoOwnFile) }
+    .None
 }
 
 /// Whether the installed version starts now. `closed`: only the tray shows the program. `unused_ms`: since somebody
@@ -201,7 +201,7 @@ priv fn wait(w: std.sync.Shared<std.sync.Mutex<World>>, fixed_s: u64) -> bool ne
 /// The task itself: a minute after the start, then as often as the user chose, and when the user asks.
 pub fn update_task(w: std.sync.Shared<std.sync.Mutex<World>>, program: str)
     needs { http.Client, WakeSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    if std.sync.Shared.with_mutex<World, bool>(w, |mut s| !s.no_updates.is_empty()) { return }
+    if std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.no_updates.is_some()) { return }
     let current = VERSION
     let next_s = FIRST_CHECK_S
     while wait(w, next_s) {

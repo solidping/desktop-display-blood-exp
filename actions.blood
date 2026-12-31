@@ -3,13 +3,14 @@ namespace display
 
 @derive(Eq)
 pub enum Command {
-    /// Another account, or none. The main loop does this one and the next six itself.
+    /// Another account, or none. The main loop does this one and the next seven itself.
     Switch(Account)
     CancelSignIn
     Restart
     Quit
     SetFrequency(u64)
     ShowHeard(bool)
+    SetLanguage(Option<Lang>)
     UpdateNow
     Acknowledge { account: Account, uid: str, on: bool }
     SignIn { server: str }
@@ -49,7 +50,7 @@ priv fn sign_in_with_browser(w: std.sync.Shared<std.sync.Mutex<World>>, server: 
     needs { http.Client, WakeSys, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
     let epoch = std.sync.Shared.with_mutex<World, u64>(w, |mut s| s.epoch)
     let start = try { start_sign_in(server)? } catch {
-        ApiError.Status(404) => { set_sign_in(w, epoch, .Failed("This server has no sign-in for devices: use an API token")); return }
+        ApiError.Status(404) => { set_sign_in(w, epoch, .Failed(Phrase { word: .NoDeviceSignIn })); return }
         e => { set_sign_in(w, epoch, .Failed(e.message())); return }
     }
     if !still_waiting(w, epoch) { return }
@@ -79,11 +80,11 @@ priv fn sign_in_with_browser(w: std.sync.Shared<std.sync.Mutex<World>>, server: 
             }
             .Pending => ()
             .SlowDown => every += 5
-            .Denied => { set_sign_in(w, epoch, .Failed("The sign-in was refused in the browser")); return }
-            .Expired => { set_sign_in(w, epoch, .Failed("The code expired")); return }
+            .Denied => { set_sign_in(w, epoch, .Failed(Phrase { word: .SignInRefused })); return }
+            .Expired => { set_sign_in(w, epoch, .Failed(Phrase { word: .CodeExpired })); return }
         }
     }
-    set_sign_in(w, epoch, .Failed("The code expired"))
+    set_sign_in(w, epoch, .Failed(Phrase { word: .CodeExpired }))
 }
 
 /// Does the commands one after the other, until the channel closes.
@@ -93,13 +94,13 @@ pub fn action_task(w: std.sync.Shared<std.sync.Mutex<World>>, queue: std.sync.Ch
         let command = try { queue.recv()? } catch { std.sync.ChannelClosed {} => return }
         match move command {
             .Acknowledge { account, uid, on } => {
-                let why = try { acknowledge(account, uid, on)?; "" } catch { e => e.message() }
+                let why: Option<Phrase> = try { acknowledge(account, uid, on)?; .None } catch { e => .Some(e.message()) }
                 let now = std.sys.Clock.wall().ns / 1_000_000_000
                 update(w, |mut s| {
                     let left: Vec<str> = []
                     for b in s.busy { if b != uid { left.push(b.clone()) } }
                     s.busy = move left
-                    if why.is_empty() {
+                    if why.is_none() {
                         for n in 0..s.board.incidents.len() {
                             if s.board.incidents[n].uid == uid { s.board.incidents[n].acknowledged = if on { now } else { 0 } }
                         }
@@ -109,7 +110,7 @@ pub fn action_task(w: std.sync.Shared<std.sync.Mutex<World>>, queue: std.sync.Ch
             }
             .SignIn { server } => sign_in_with_browser(w, server)
             .Open(url) => open_link(url)
-            .Switch(_) | .CancelSignIn | .Restart | .Quit | .SetFrequency(_) | .ShowHeard(_) | .UpdateNow => ()
+            .Switch(_) | .CancelSignIn | .Restart | .Quit | .SetFrequency(_) | .ShowHeard(_) | .SetLanguage(_) | .UpdateNow => ()
             .Notify(a) => run_program(["notify-send", "--app-name=SolidPing", "--urgency=critical", "--", a.title, a.body])
         }
     }
@@ -127,6 +128,7 @@ pub fn on_message(mut f: Face, move msg: Msg) {
         .Restart => f.out.push(.Restart)
         .SetFrequency(every_h) => f.out.push(.SetFrequency(every_h))
         .ShowHeard(on) => f.out.push(.ShowHeard(on))
+        .SetLanguage(l) => f.out.push(.SetLanguage(l))
         .UpdateNow => f.out.push(.UpdateNow)
         .OpenReleases => f.out.push(.Open(RELEASES))
         .OpenDashboard => f.out.push(.Open("${a.server}/d/orgs/${a.org}"))

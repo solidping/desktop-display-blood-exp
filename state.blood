@@ -15,7 +15,7 @@ pub enum SignIn {
     Starting
     /// The user approves this code in the browser.
     Waiting { code: str, url: str }
-    Failed(str)
+    Failed(Phrase)
 }
 
 /// Something new to tell the user outside the window.
@@ -40,7 +40,7 @@ pub struct World {
     pub show_heard: bool = true
     pub loaded: bool = false
     pub board: Board = Board {}
-    pub problem: str = ""
+    pub problem: Option<Phrase> = Option.None
     pub sign_in: SignIn = SignIn.Idle
     /// The highest incident number seen, or -1 before the first answer.
     pub seen: i64 = -1
@@ -54,11 +54,16 @@ pub struct World {
     pub update_every_h: u64 = DEFAULT_EVERY_H
     pub update_asked: bool = false
     /// Why this program never updates itself.
-    pub no_updates: str = ""
+    pub no_updates: Option<Word> = Option.None
+    /// The language that the user chose, or none to follow the computer.
+    pub language: Option<Lang> = Option.None
+    pub system: Lang = Lang.English
     /// Close, and start the new version.
     pub restart: bool = false
 }
 
+/// The language to show.
+pub fn World.lang(w: World) -> Lang { w.language ?? w.system }
 
 /// How fresh what is on the screen is. Green only while the server is heard.
 @derive(Copy, Eq, Show)
@@ -91,14 +96,16 @@ pub fn heard_text(w: World, now: i64) -> str {
 pub fn World.keep(mut s: World, move board: Board) {
     let numbers: Vec<i64> = []
     let highest = s.seen
+    let l = s.lang()
     for i in board.incidents {
         numbers.push(i.number)
         if i.number > highest { highest = i.number }
         if s.seen >= 0 && i.acknowledged == 0 && !s.known.contains(i.number) {
-            let place = if i.place.is_empty() { "" } else { " in ${i.place}" }
-            let what = if i.number > s.seen { i.kind.word() } else { "${i.kind.word()} again" }
-            let body = if i.reason.is_empty() { "Incident #${i.number}$place" } else { "${i.reason}$place" }
-            s.alerts.push(Alert { title: "$what: ${i.name}", body, incident: i.uid.clone() })
+            let place = if i.place.is_empty() { "" } else { l.with(.InPlace, i.place) }
+            let kind = l.say(i.kind.word())
+            let what = if i.number > s.seen { kind } else { l.with(.Again, kind) }
+            let body = if i.reason.is_empty() { "${l.with(.IncidentN, "${i.number}")}$place" } else { "${i.reason}$place" }
+            s.alerts.push(Alert { title: "${l.with(.Named, what)}${i.name}", body, incident: i.uid.clone() })
         }
     }
     s.seen = if highest < 0 { 0 } else { highest }
@@ -109,7 +116,7 @@ pub fn World.keep(mut s: World, move board: Board) {
     }
     if !s.loaded { s.version += 1 }
     s.loaded = true
-    s.problem = ""
+    s.problem = .None
 }
 
 /// Another account, or none: forgets everything of the previous one.
@@ -122,7 +129,7 @@ pub fn World.switch_account(mut s: World, move account: Account) {
     s.heard = 0
     s.loaded = false
     s.board = Board {}
-    s.problem = ""
+    s.problem = .None
     s.sign_in = .Idle
     s.seen = -1
     s.known = []

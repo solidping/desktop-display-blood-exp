@@ -12,6 +12,8 @@ pub struct Saved {
     pub token: str
     pub update_every_h: u64 = DEFAULT_EVERY_H
     pub show_heard: bool = true
+    /// The code of a language, or nothing to follow the computer.
+    pub language: str = ""
 }
 
 /// The settings folder, or nothing without a home folder.
@@ -53,8 +55,8 @@ pub fn write_account(dir: str, server: str, token: str) needs { std.sys.Fs, std.
 }
 
 /// Keeps the other choices, and leaves the account of the file as it is: another one may come from the environment.
-pub fn write_choices(dir: str, every_h: u64, show_heard: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
-    write_file(dir, Saved { update_every_h: every_h, show_heard, ..read_file(dir) })
+pub fn write_choices(dir: str, every_h: u64, show_heard: bool, language: str) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    write_file(dir, Saved { update_every_h: every_h, show_heard, language: language.clone(), ..read_file(dir) })
 }
 
 priv fn write_file(dir: str, saved: Saved) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {

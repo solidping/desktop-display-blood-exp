@@ -20,16 +20,16 @@ pub enum ApiError {
     /// 401 or 403: the token no longer works.
     Refused
     Status(u16)
-    Offline(str)
+    Offline(Phrase)
     Unreadable
 }
 
-pub fn ApiError.message(e: ApiError) -> str {
+pub fn ApiError.message(e: ApiError) -> Phrase {
     match e {
-        .Refused => "The server refuses the token"
-        .Status(code) => "The server answered HTTP $code"
+        .Refused => Phrase { word: .TokenRefused }
+        .Status(code) => Phrase { word: .HttpStatus, arg: "$code" }
         .Offline(why) => why.clone()
-        .Unreadable => "The server sent an answer that is not SolidPing's"
+        .Unreadable => Phrase { word: .NotSolidPing }
     }
 }
 
@@ -75,17 +75,17 @@ pub fn websocket_url(a: Account) -> str {
     "$base/api/v1/orgs/${a.org}/events/ws"
 }
 
-priv fn reason_of(e: http.ClientError) -> str {
+priv fn reason_of(e: http.ClientError) -> Phrase {
     match e {
         .Request { kind, .. } => match kind {
-            .Dns { host, .. } => "No address for $host"
-            .Connect { .. } => "The server does not answer"
-            .Tls { detail, .. } => "No secure connection: $detail"
-            .Timeout { .. } => "The server takes too long to answer"
-            .InvalidUrl { .. } => "This is not a server address"
-            _ => "The connection failed"
+            .Dns { host, .. } => Phrase { word: .NoAddress, arg: "$host" }
+            .Connect { .. } => Phrase { word: .NoAnswer }
+            .Tls { detail, .. } => Phrase { word: .NotSecure, arg: "$detail" }
+            .Timeout { .. } => Phrase { word: .TooLong }
+            .InvalidUrl { .. } => Phrase { word: .NotAnAddress }
+            _ => Phrase { word: .ConnectionFailed }
         }
-        .Response { .. } => "The answer of the server cannot be read"
+        .Response { .. } => Phrase { word: .CannotRead }
     }
 }
 
