@@ -1,6 +1,6 @@
 Package {
     name: "display"
-    version: "0.5.0" // x-release-please-version
+    version: "0.6.0" // x-release-please-version
     entry: "display.main"
     ffi: Ffi {
         symbols: ["blood_ui_post_event", "solidping_tray_*"]

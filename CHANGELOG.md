@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.5.0...v0.6.0) (2026-12-31)
+
+
+### Features
+
+* choose the language and the update period in drop-down lists ([#18](https://github.com/solidping/desktop-display-blood-exp/issues/18)) ([cd8dbfc](https://github.com/solidping/desktop-display-blood-exp/commit/cd8dbfc1f13dac32ea1cee9e06bab0b719d9456a))
+
 ## [0.5.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.4.0...v0.5.0) (2026-12-31)
 
 
