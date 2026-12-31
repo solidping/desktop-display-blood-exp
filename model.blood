@@ -220,7 +220,7 @@ pub fn one_line(text: str) -> str {
 }
 
 /// `<1 min`, `12 min`, `3 h 5 min`, `2 d 4 h`, then `16 d`.
-pub fn duration_text(seconds: i64) -> str {
+pub fn duration_text(l: Lang, seconds: i64) -> str {
     if seconds < 60 { return "<1 min" }
     let minutes = seconds / 60
     if minutes < 60 { return "$minutes min" }
@@ -231,29 +231,28 @@ pub fn duration_text(seconds: i64) -> str {
     }
     let days = hours / 24
     let rest = hours % 24
-    if days >= 14 || rest == 0 { "$days d" } else { "$days d $rest h" }
+    let text = l.with(.Days, "$days")
+    if days >= 14 || rest == 0 { text } else { "$text $rest h" }
 }
 
-pub fn plural(n: u64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }
-
-pub fn Kind.word(k: Kind) -> str {
+pub fn Kind.word(k: Kind) -> Word {
     match k {
-        .Critical => "Critical"
-        .Major => "Major"
-        .Minor => "Minor"
-        .Down => "Down"
-        .Degraded => "Degraded"
-        .SloBurn => "SLO burn"
+        .Critical => .Critical
+        .Major => .Major
+        .Minor => .Minor
+        .Down => .Down
+        .Degraded => .Degraded
+        .SloBurn => .SloBurn
     }
 }
 
-pub fn Status.word(s: Status) -> str {
+pub fn Status.word(s: Status) -> Word {
     match s {
-        .Down => "Down"
-        .Degraded => "Degraded"
-        .Validating => "Validating"
-        .Warning => "Warning"
-        .NoData => "No data"
-        .Up => "Up"
+        .Down => .Down
+        .Degraded => .Degraded
+        .Validating => .Validating
+        .Warning => .Warning
+        .NoData => .NoData
+        .Up => .Up
     }
 }

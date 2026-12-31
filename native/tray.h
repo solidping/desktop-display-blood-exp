@@ -19,6 +19,11 @@ void solidping_tray_stop(void);
 uint32_t solidping_tray_is_there(void);
 // `count` is what waits for the user, `text` the sentence that goes with it.
 void solidping_tray_show(uint32_t glance, uint32_t count, const uint8_t *text, size_t len);
+// The two lines of the menu, in the language of the user.
+void solidping_tray_name(const uint8_t *open, size_t open_len, const uint8_t *quit, size_t quit_len);
+// The nth language that the user prefers, as its two letters ("fr" is 0x6672). 0 after the last one, and always on
+// Linux, where the environment says it. Works before the start.
+uint32_t solidping_tray_language(uint32_t n);
 // The next choice of the user. `host` is the window to wake for the next one.
 uint32_t solidping_tray_poll(uint64_t host);
 // The window was hidden.

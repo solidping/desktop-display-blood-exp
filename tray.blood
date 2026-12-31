@@ -7,6 +7,8 @@ pub extern service TraySys {
     fn stop() = "solidping_tray_stop"
     fn is_there() -> u32 = "solidping_tray_is_there"
     fn show(look: Glance, count: u32, text: [u8]) = "solidping_tray_show"
+    fn name(open: [u8], quit: [u8]) = "solidping_tray_name"
+    fn language(n: u32) -> u32 = "solidping_tray_language"
     fn poll(host: u64) -> u32 = "solidping_tray_poll"
     fn hidden() = "solidping_tray_hidden"
     fn muted() -> u32 = "solidping_tray_muted"
@@ -24,12 +26,13 @@ pub enum Glance { Wait, Up, Warning, Degraded, Down, Lost }
 
 /// The state, how many incidents wait for the user, and the sentence that says it.
 pub fn glance(w: World, now: i64) -> (Glance, u64, str) {
-    if w.account.token.is_empty() || w.access_lost { return (.Wait, 0, "Not signed in") }
+    let l = w.lang()
+    if w.account.token.is_empty() || w.access_lost { return (.Wait, 0, l.say(.NotSignedIn)) }
     let b = w.board
     match freshness(w.link, w.loaded, w.heard, now) {
-        .Connecting => return (.Wait, 0, "Connecting")
-        .Lost => return (.Lost, 0, "Server not reached")
-        .Stale => return (.Warning, 0, "Not live")
+        .Connecting => return (.Wait, 0, l.say(.Connecting))
+        .Lost => return (.Lost, 0, l.say(.NotReached))
+        .Stale => return (.Warning, 0, l.say(.NotLive))
         .Live | .Polling | .Reconnecting => ()
     }
     if b.incidents_total > 0 {
@@ -39,12 +42,12 @@ pub fn glance(w: World, now: i64) -> (Glance, u64, str) {
             .Degraded => .Degraded
             _ => .Warning
         }
-        let all = plural(b.incidents_total, "open incident", "open incidents")
-        return (look, waiting, if waiting > 0 { "$all, $waiting not acknowledged" } else { "$all, all acknowledged" })
+        let all = l.count(.OpenIncidents, b.incidents_total)
+        return (look, waiting, "$all · ${if waiting > 0 { l.count(.NotAcknowledged, waiting) } else { l.count(.AllAcknowledged, b.incidents_total) }}")
     }
     if b.failing() > 0 {
-        return (if b.down > 0 { .Down } else { .Degraded }, 0, "${plural(b.failing(), "check is", "checks are")} failing")
+        return (if b.down > 0 { .Down } else { .Degraded }, 0, l.count(.FailingChecks, b.failing()))
     }
-    if b.no_data > 0 { return (.Lost, 0, "${plural(b.no_data, "check", "checks")} without data") }
-    (.Up, 0, "All systems operational")
+    if b.no_data > 0 { return (.Lost, 0, l.count(.SilentChecks, b.no_data)) }
+    (.Up, 0, l.say(.AllClear))
 }

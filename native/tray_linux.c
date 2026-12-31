@@ -30,6 +30,7 @@ static atomic_ullong unused_ms;
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { uint32_t glance, count; char text[256]; } shown = {.text = "SolidPing"}; // under `lock`
+static char open_text[64] = "Open", quit_text[64] = "Quit"; // under `lock`
 static atomic_uint revision = 1;
 
 // ---- The icon, drawn here: a disc in the colour of the state with a sign or a number, never a colour alone.
@@ -229,8 +230,12 @@ static void put_menu_item_properties(Iter *it, int id) {
         put_entry(&dict, "label", DBUS_TYPE_STRING, &(const char *){text});
         put_entry(&dict, "enabled", DBUS_TYPE_BOOLEAN, &(dbus_bool_t){FALSE});
     }
-    if (id == MENU_OPEN) put_entry(&dict, "label", DBUS_TYPE_STRING, &(const char *){"Open"});
-    if (id == MENU_QUIT) put_entry(&dict, "label", DBUS_TYPE_STRING, &(const char *){"Quit"});
+    if (id == MENU_OPEN || id == MENU_QUIT) {
+        pthread_mutex_lock(&lock);
+        strcpy(text, id == MENU_OPEN ? open_text : quit_text);
+        pthread_mutex_unlock(&lock);
+        put_entry(&dict, "label", DBUS_TYPE_STRING, &(const char *){text});
+    }
     close_in(it, &dict);
 }
 
@@ -500,17 +505,36 @@ void solidping_tray_stop(void) {
 
 uint32_t solidping_tray_is_there(void) { return atomic_load(&there); }
 
+static void keep_text(char *out, size_t size, const uint8_t *text, size_t len) {
+    if (len >= size) {
+        len = size - 1;
+        // Not in the middle of a UTF-8 character: D-Bus refuses it.
+        while (len > 0 && (text[len] & 0xC0) == 0x80) len--;
+    }
+    memcpy(out, text, len);
+    out[len] = 0;
+}
+
 void solidping_tray_show(uint32_t glance, uint32_t count, const uint8_t *text, size_t len) {
-    if (len >= sizeof shown.text) len = sizeof shown.text - 1;
-    // Not in the middle of a UTF-8 character: D-Bus refuses it.
-    while (len > 0 && len == sizeof shown.text - 1 && (text[len] & 0xC0) == 0x80) len--;
     pthread_mutex_lock(&lock);
     shown.glance = glance;
     shown.count = count;
-    memcpy(shown.text, text, len);
-    shown.text[len] = 0;
+    keep_text(shown.text, sizeof shown.text, text, len);
     pthread_mutex_unlock(&lock);
     atomic_fetch_add(&revision, 1);
+}
+
+void solidping_tray_name(const uint8_t *open, size_t open_len, const uint8_t *quit, size_t quit_len) {
+    pthread_mutex_lock(&lock);
+    keep_text(open_text, sizeof open_text, open, open_len);
+    keep_text(quit_text, sizeof quit_text, quit, quit_len);
+    pthread_mutex_unlock(&lock);
+    atomic_fetch_add(&revision, 1);
+}
+
+uint32_t solidping_tray_language(uint32_t n) {
+    (void)n;
+    return 0;
 }
 
 uint32_t solidping_tray_poll(uint64_t host) {

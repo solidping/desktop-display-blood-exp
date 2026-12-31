@@ -22,6 +22,8 @@ pub enum Msg {
     CloseSettings
     SetFrequency(u64)
     ShowHeard(bool)
+    /// None follows the computer.
+    SetLanguage(Option<Lang>)
     UpdateNow
 }
 
@@ -102,7 +104,7 @@ priv fn symbol(mut v: ui.View<Msg>, key: str, name: str, size: f32, color: u32) 
     v.system_symbol(key, name, size + 4.0, size, 2, .Color { color: rgb(color) })
 }
 
-priv fn age(f: Face, since: i64) -> str { if since == 0 { "" } else { duration_text(f.now - since) } }
+priv fn age(f: Face, since: i64) -> str { if since == 0 { "" } else { duration_text(f.world.lang(), f.now - since) } }
 
 priv fn join(parts: [str]) -> str {
     let out = ""
@@ -153,6 +155,7 @@ pub fn draw(f: Face, mut v: ui.View<Msg>) {
 }
 
 priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let w = f.world
     let fresh = freshness(w.link, w.loaded, w.heard, f.now)
     let color = match fresh {
@@ -162,12 +165,12 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
         .Lost => LOST
     }
     let word = match fresh {
-        .Connecting => "Connecting"
-        .Live => "Live"
-        .Polling => "Every 30 s"
-        .Reconnecting => "Reconnecting"
-        .Stale => "Not live"
-        .Lost => "Server not reached"
+        .Connecting => l.say(.Connecting)
+        .Live => l.say(.Live)
+        .Polling => l.say(.Every30s)
+        .Reconnecting => l.say(.Reconnecting)
+        .Stale => l.say(.NotLive)
+        .Lost => l.say(.NotReached)
     }
     // macOS draws the buttons of the window over its content.
     let left: f32 = if std.os.target() is .MacOs { 84.0 } else { 20.0 }
@@ -182,13 +185,15 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
             // As wide for one digit as for two: nothing beside it moves.
             let s = v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Right) })
             v.text_box("heard", heard, .Fixed { pt: 40.0 }, .Hug, s)
-            v.describe_label("Last data received $heard ago")
+            v.describe_label(l.with(.LastData, heard))
         }
-        button(mut v, "dashboard", "Dashboard", .Ghost, false, false, .OpenDashboard)
+        button(mut v, "dashboard", l.say(.Dashboard), .Ghost, false, false, .OpenDashboard)
         // The way back is where the way in was, and as wide: nothing moves in the bar.
-        v.col("way", ui.Box { w: .Hug, min_w: 76.0, align: .Center }) { mut v =>
-            if f.settings { button(mut v, "back", "Back", .Secondary, false, false, .CloseSettings) } else {
-                button(mut v, "settings", "Settings", .Ghost, false, false, .OpenSettings)
+        let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
+        let wide = std.num.max(v.measure_text(l.say(.Settings), font), v.measure_text(l.say(.Back), font))
+        v.col("way", ui.Box { w: .Hug, min_w: std.f32.ceil(wide) + 25.0, align: .Center }) { mut v =>
+            if f.settings { button(mut v, "back", l.say(.Back), .Secondary, false, false, .CloseSettings) } else {
+                button(mut v, "settings", l.say(.Settings), .Ghost, false, false, .OpenSettings)
             }
         }
     }
@@ -198,10 +203,11 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
 
 /// A new version, in one quiet line: it is never as important as an incident.
 priv fn update_bar(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let (text, label, msg) = match f.world.update {
         .None => return
-        .Installed(version) => ("Version $version is installed", "Restart", Msg.Restart)
-        .Available(version) => ("Version $version is available, but this program cannot replace itself", "Download", Msg.OpenReleases)
+        .Installed(version) => (l.with(.Installed, version), l.say(.Restart), Msg.Restart)
+        .Available(version) => (l.with(.Available, version), l.say(.Download), Msg.OpenReleases)
     }
     let bar = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 8.0) })
     v.row("update", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
@@ -216,31 +222,32 @@ priv fn muted_bar(f: Face, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 8.0) })
     v.row("muted", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
         symbol(mut v, "i", "exclamationmark.triangle", 14.0, WARN)
-        put_line(mut v, "text", "No notifications from this folder: move the program to your Applications", 13.0, ui.FACE_MEDIUM, FG)
+        put_line(mut v, "text", f.world.lang().say(.MoveProgram), 13.0, ui.FACE_MEDIUM, FG)
     }
 }
 
 priv fn board(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let w = f.world
     let pad = v.style(ui.Style { pad: ui.Insets.all(20.0) })
     v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
         v.col("page", ui.Box { gap: 16.0, style: pad }) { mut v =>
             let fresh = freshness(w.link, w.loaded, w.heard, f.now)
             if !w.loaded {
-                let body = if w.problem.is_empty() { "Reading the incidents and checks of your organization" } else { w.problem.clone() }
-                banner(mut v, "wait", "Connecting to the server", body, Tone { ink: PRIMARY, tint: PANEL, icon: "arrow.clockwise" })
+                let body = if w.problem is .Some(p) { p.say(l) } else { l.say(.ReadingBoard) }
+                banner(mut v, "wait", l.say(.ConnectingToServer), body, Tone { ink: PRIMARY, tint: PANEL, icon: "arrow.clockwise" })
                 return
             }
             if fresh == Freshness.Stale || fresh == Freshness.Lost {
                 let tone = if fresh == Freshness.Lost { status_tone(.NoData) } else { status_tone(.Warning) }
-                banner(mut v, "old", "Last update ${duration_text(f.now - w.heard)} ago",
-                    if w.problem.is_empty() { "What follows may have changed since" } else { w.problem.clone() }, tone)
+                banner(mut v, "old", l.with(.LastUpdate, duration_text(l, f.now - w.heard)),
+                    if w.problem is .Some(p) { p.say(l) } else { l.say(.MayHaveChanged) }, tone)
             }
             hero(f, fresh, mut v)
             tiles(f, mut v)
             incidents(f, mut v)
             checks(f, mut v)
-            put(mut v, "version", "Version $VERSION", 12.0, ui.FACE_REGULAR, MUTED)
+            put(mut v, "version", l.with(.VersionN, VERSION), 12.0, ui.FACE_REGULAR, MUTED)
         }
     }
 }
@@ -260,6 +267,7 @@ priv fn banner(mut v: ui.View<Msg>, key: str, title: str, body: str, t: Tone) {
 
 /// The one sentence to read from across the room.
 priv fn hero(f: Face, fresh: Freshness, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let b = f.world.board
     let title = ""
     let body = ""
@@ -267,26 +275,26 @@ priv fn hero(f: Face, fresh: Freshness, mut v: ui.View<Msg>) {
     let solid = false
     let waiting = b.unacknowledged()
     if b.incidents_total > 0 {
-        title = plural(b.incidents_total, "open incident", "open incidents")
-        body = if waiting > 0 { "$waiting not acknowledged" } else { "All acknowledged" }
+        title = l.count(.OpenIncidents, b.incidents_total)
+        body = if waiting > 0 { l.count(.NotAcknowledged, waiting) } else { l.count(.AllAcknowledged, b.incidents_total) }
         tone = status_tone(gravity(b))
         solid = waiting > 0
     } else if b.failing() > 0 {
-        title = "${plural(b.failing(), "check is", "checks are")} failing"
-        body = "No incident is open"
+        title = l.count(.FailingChecks, b.failing())
+        body = l.say(.NoIncident)
         tone = status_tone(if b.down > 0 { .Down } else { .Degraded })
     } else if b.no_data > 0 {
-        title = "${plural(b.no_data, "check", "checks")} without data"
-        body = "Nothing else fails"
+        title = l.count(.SilentChecks, b.no_data)
+        body = l.say(.NothingElse)
         tone = status_tone(.NoData)
     } else {
-        title = "All systems operational"
-        let warning = if b.warning == 0 { "" } else { plural(b.warning, "warning", "warnings") }
-        let validating = if b.validating == 0 { "" } else { "${b.validating} validating" }
-        body = join([plural(b.up, "check up", "checks up"), warning, validating])
+        title = l.say(.AllClear)
+        let warning = if b.warning == 0 { "" } else { l.count(.Warnings, b.warning) }
+        let validating = if b.validating == 0 { "" } else { l.count(.NValidating, b.validating) }
+        body = join([l.count(.ChecksUp, b.up), warning, validating])
         // Green only while the server is heard.
         if fresh != Freshness.Live && fresh != Freshness.Polling && fresh != Freshness.Reconnecting {
-            title = "All was operational"
+            title = l.say(.WasClear)
             tone = Tone { ink: MUTED, tint: PANEL, icon: "arrow.clockwise" }
         }
     }
@@ -307,13 +315,14 @@ priv fn hero(f: Face, fresh: Freshness, mut v: ui.View<Msg>) {
 }
 
 priv fn tiles(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let b = f.world.board
     v.row("tiles", ui.Box { gap: 10.0 }) { mut v =>
-        tile(mut v, "up", b.up, "Up", .Up)
-        tile(mut v, "down", b.down, "Down", .Down)
-        tile(mut v, "degraded", b.degraded, "Degraded", .Degraded)
-        tile(mut v, "warning", b.warning, "Warning", .Warning)
-        tile(mut v, "silent", b.no_data, "No data", .NoData)
+        tile(mut v, "up", b.up, l.say(.Up), .Up)
+        tile(mut v, "down", b.down, l.say(.Down), .Down)
+        tile(mut v, "degraded", b.degraded, l.say(.Degraded), .Degraded)
+        tile(mut v, "warning", b.warning, l.say(.Warning), .Warning)
+        tile(mut v, "silent", b.no_data, l.say(.NoData), .NoData)
     }
 }
 
@@ -332,42 +341,44 @@ priv fn section(mut v: ui.View<Msg>, key: str, title: str) {
 }
 
 priv fn incidents(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let b = f.world.board
     if b.incidents.is_empty() { return }
-    section(mut v, "incidents-title", "Incidents")
+    section(mut v, "incidents-title", l.say(.Incidents))
     v.col("incidents", ui.Box { gap: 8.0 }) { mut v =>
         for n in 0..b.incidents.len() {
             let i = b.incidents[n]
             let t = kind_tone(i.kind)
             let acked = i.acknowledged != 0
-            let below = join([i.kind.word(), age(f, i.started), i.place.clone(), i.reason.clone()])
+            let below = join([l.say(i.kind.word()), age(f, i.started), i.place.clone(), i.reason.clone()])
             row(mut v, n, t, i.name, below, !acked, .OpenIncident(i.uid.clone())) { mut v =>
                 let busy = f.world.busy.contains(i.uid)
-                let label = if acked { "Acknowledged" } else { "Acknowledge" }
+                let label = l.say(if acked { .Acknowledged } else { .Acknowledge })
                 button(mut v, "ack", label, if acked { .Ghost } else { .Secondary }, false, busy,
                     .Acknowledge { uid: i.uid.clone(), on: !acked })
             }
         }
         let more = b.incidents_total - b.incidents.len()
-        if more > 0 { put(mut v, "more", "and $more more", 13.0, ui.FACE_REGULAR, MUTED) }
+        if more > 0 { put(mut v, "more", l.with(.AndMore, "$more"), 13.0, ui.FACE_REGULAR, MUTED) }
     }
 }
 
 priv fn checks(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let b = f.world.board
     if b.checks.is_empty() { return }
-    section(mut v, "checks-title", "Checks to look at")
+    section(mut v, "checks-title", l.say(.ChecksToSee))
     v.col("checks", ui.Box { gap: 8.0 }) { mut v =>
         for n in 0..b.checks.len() {
             let c = b.checks[n]
-            let below = join([c.status.word(), age(f, c.since), c.place.clone(), c.message.clone()])
+            let below = join([l.say(c.status.word()), age(f, c.since), c.place.clone(), c.message.clone()])
             row(mut v, n, status_tone(c.status), c.name, below, false, .OpenCheck(c.uid.clone())) { mut v =>
                 put(mut v, "type", c.kind, 12.0, ui.FACE_MEDIUM, MUTED)
             }
         }
         let shown = b.checks.len()
         let all = b.failing() + b.no_data + b.validating + b.warning
-        if all > shown { put(mut v, "more", "and ${all - shown} more", 13.0, ui.FACE_REGULAR, MUTED) }
+        if all > shown { put(mut v, "more", l.with(.AndMore, "${all - shown}"), 13.0, ui.FACE_REGULAR, MUTED) }
     }
 }
 
@@ -396,6 +407,7 @@ priv fn settings(f: Face, mut v: ui.View<Msg>) {
     v.scroll("settings-scroll", ui.Box { h: .Fill }) { mut v =>
         v.col("page", ui.Box { gap: 28.0, align: .Center, style: page }) { mut v =>
             account(f, mut v)
+            language(f, mut v)
             contact(f, mut v)
             updates(f, mut v)
         }
@@ -407,66 +419,92 @@ priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
     v.col("sign", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center, style: page }) { mut v =>
         account(f, mut v)
         v.col("version", ui.Box { max_w: 420.0 }) { mut v =>
-            put(mut v, "v", "Version $VERSION", 12.0, ui.FACE_REGULAR, MUTED)
+            put(mut v, "v", f.world.lang().with(.VersionN, VERSION), 12.0, ui.FACE_REGULAR, MUTED)
+        }
+    }
+}
+
+priv fn language(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
+    v.col("language", ui.Box { gap: 8.0, max_w: 420.0 }) { mut v =>
+        put(mut v, "label", l.say(.Language), 13.0, ui.FACE_MEDIUM, FG)
+        // Three rows of three: to follow the computer, then each language in itself.
+        for line in 0..3 {
+            v.row_at("line", line, ui.Box { gap: 4.0 }) { mut v =>
+                for n in line * 3..line * 3 + 3 {
+                    let choice: Option<Lang> = if n == 0 { .None } else { .Some(LANGS[n - 1]) }
+                    let label = if choice is .Some(one) { one.name() } else { l.say(.Automatic) }
+                    let id = v.scope_id().child("l$n")
+                    let on = choice == f.world.language
+                    let s = v.style(ui.Style {
+                        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center), bg: .Some(rgb(if on { PRIMARY_FILL } else { INPUT }))
+                        hover_bg: .Some(rgb(if on { PRIMARY } else { PRIMARY_FILL })), color: .Some(rgb(FG))
+                        radius: 8.0, pad: ui.Insets.xy(8.0, 6.0), focus_for: id
+                    })
+                    v.button_box("l$n", label, .Fill, .Fixed { pt: 30.0 }, s, .SetLanguage(choice))
+                }
+            }
         }
     }
 }
 
 /// Whether the top bar counts the seconds since the last word from the server.
 priv fn contact(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let on = f.world.show_heard
     v.col("contact", ui.Box { gap: 4.0, max_w: 420.0 }) { mut v =>
         v.row("choice", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-            put_line(mut v, "label", "Show last contact", 13.0, ui.FACE_MEDIUM, FG)
-            button(mut v, "off", "Off", if on { .Secondary } else { .Primary }, false, false, .ShowHeard(false))
-            button(mut v, "on", "On", if on { .Primary } else { .Secondary }, false, false, .ShowHeard(true))
+            put_line(mut v, "label", l.say(.ShowHeard), 13.0, ui.FACE_MEDIUM, FG)
+            button(mut v, "off", l.say(.Off), if on { .Secondary } else { .Primary }, false, false, .ShowHeard(false))
+            button(mut v, "on", l.say(.On), if on { .Primary } else { .Secondary }, false, false, .ShowHeard(true))
         }
-        put(mut v, "what", "The seconds since the server last sent something, in the top bar.", 13.0, ui.FACE_REGULAR, MUTED)
+        put(mut v, "what", l.say(.WhatHeard), 13.0, ui.FACE_REGULAR, MUTED)
     }
 }
 
 /// The version that runs, how often to look for a new one, and how the last look went.
 priv fn updates(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let w = f.world
     v.col("updates", ui.Box { gap: 12.0, max_w: 420.0 }) { mut v =>
-        put(mut v, "title", "Updates", 18.0, ui.FACE_SEMIBOLD, FG)
+        put(mut v, "title", l.say(.Updates), 18.0, ui.FACE_SEMIBOLD, FG)
         v.describe_heading()
-        put(mut v, "version", "Version $VERSION", 13.0, ui.FACE_MEDIUM, FG)
-        if !w.no_updates.is_empty() {
-            put(mut v, "none", w.no_updates, 13.0, ui.FACE_REGULAR, MUTED)
+        put(mut v, "version", l.with(.VersionN, VERSION), 13.0, ui.FACE_MEDIUM, FG)
+        if w.no_updates is .Some(why) {
+            put(mut v, "none", l.say(why), 13.0, ui.FACE_REGULAR, MUTED)
             return
         }
-        put(mut v, "often", "Look for a new version", 13.0, ui.FACE_MEDIUM, MUTED)
+        put(mut v, "often", l.say(.LookFor), 13.0, ui.FACE_MEDIUM, MUTED)
         v.row("frequency", ui.Box { gap: 4.0 }) { mut v =>
             for n in 0..FREQUENCIES.len() {
                 let h = FREQUENCIES[n]
-                let label = if h == 0 { "Manual" } else { "$h h" }
+                let label = if h == 0 { l.say(.Manual) } else { "$h h" }
                 button(mut v, "f$h", label, if h == w.update_every_h { .Primary } else { .Secondary }, false, false, .SetFrequency(h))
             }
         }
-        let how = if w.update_every_h == 0 { "Only when you press Update now." } else {
-            "Every ${plural(w.update_every_h, "hour", "hours")}. The new version starts by itself, while nobody uses the computer or this window is closed."
+        let how = if w.update_every_h == 0 { l.with(.OnlyWhenAsked, l.say(.UpdateNow)) } else {
+            "${l.count(.EveryHours, w.update_every_h)} ${l.say(.StartsAlone)}"
         }
         put(mut v, "how", how, 13.0, ui.FACE_REGULAR, MUTED)
         let (said, color) = match w.search {
             .NotYet => ("", MUTED)
-            .Looking => ("Looking for a new version…", MUTED)
-            .Latest => ("This is the latest version.", OK)
-            .NoAnswer => ("No answer from the update site.", WARN)
-            .Refused(version) => ("Version $version could not be installed.", WARN)
+            .Looking => (l.say(.Looking), MUTED)
+            .Latest => (l.say(.Latest), OK)
+            .NoAnswer => (l.say(.NoUpdateSite), WARN)
+            .Refused(version) => (l.with(.NotInstalled, version), WARN)
         }
         match w.update {
             .Installed(version) => {
-                put(mut v, "said", "Version $version is installed.", 13.0, ui.FACE_MEDIUM, OK)
-                button(mut v, "restart", "Restart", .Primary, true, false, .Restart)
+                put(mut v, "said", l.with(.Installed, version), 13.0, ui.FACE_MEDIUM, OK)
+                button(mut v, "restart", l.say(.Restart), .Primary, true, false, .Restart)
             }
             .Available(version) => {
-                put(mut v, "said", "Version $version is available, but this program cannot replace itself.", 13.0, ui.FACE_MEDIUM, WARN)
-                button(mut v, "download", "Download", .Primary, true, false, .OpenReleases)
+                put(mut v, "said", l.with(.Available, version), 13.0, ui.FACE_MEDIUM, WARN)
+                button(mut v, "download", l.say(.Download), .Primary, true, false, .OpenReleases)
             }
             .None => {
                 if !said.is_empty() { put(mut v, "said", said, 13.0, ui.FACE_MEDIUM, color) }
-                button(mut v, "now", "Update now", .Secondary, true, w.search is .Looking || w.update_asked, .UpdateNow)
+                button(mut v, "now", l.say(.UpdateNow), .Secondary, true, w.search is .Looking || w.update_asked, .UpdateNow)
             }
         }
     }
@@ -474,41 +512,42 @@ priv fn updates(f: Face, mut v: ui.View<Msg>) {
 
 /// The server and the sign-in.
 priv fn account(f: Face, mut v: ui.View<Msg>) {
+    let l = f.world.lang()
     let w = f.world
     v.col("card", ui.Box { gap: 16.0, max_w: 420.0 }) { mut v =>
-        put(mut v, "title", if f.settings { "Settings" } else { "SolidPing Display" }, 26.0, ui.FACE_BOLD, FG)
+        put(mut v, "title", if f.settings { l.say(.Settings) } else { "SolidPing Display" }, 26.0, ui.FACE_BOLD, FG)
         v.describe_heading()
         if f.settings {
             v.row("now", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-                put_line(mut v, "where", "Signed in to ${w.account.server}", 13.0, ui.FACE_REGULAR, MUTED)
-                button(mut v, "out", "Sign out", .Secondary, false, false, .SignOut)
+                put_line(mut v, "where", l.with(.SignedInTo, w.account.server), 13.0, ui.FACE_REGULAR, MUTED)
+                button(mut v, "out", l.say(.SignOut), .Secondary, false, false, .SignOut)
             }
         } else if w.access_lost {
-            banner(mut v, "lost", "Signed out by the server", "The token was revoked or expired: sign in again",
+            banner(mut v, "lost", l.say(.SignedOut), l.say(.SignInAgain),
                 status_tone(.Warning))
         }
         match w.sign_in {
             .Waiting { code, url } => {
-                put(mut v, "how", "Approve this display in your browser. The page must show the same code:", 14.0,
+                put(mut v, "how", l.say(.Approve), 14.0,
                     ui.FACE_REGULAR, MUTED)
                 put(mut v, "code", code, 34.0, ui.FACE_MONO, FG)
                 put(mut v, "url", url, 12.0, ui.FACE_REGULAR, MUTED)
-                button(mut v, "open", "Open the browser", .Primary, true, false, .Open(url.clone()))
-                button(mut v, "cancel", "Cancel", .Ghost, true, false, .CancelSignIn)
+                button(mut v, "open", l.say(.OpenBrowser), .Primary, true, false, .Open(url.clone()))
+                button(mut v, "cancel", l.say(.Cancel), .Ghost, true, false, .CancelSignIn)
             }
             _ => {
-                put(mut v, "l1", "Server", 13.0, ui.FACE_MEDIUM, MUTED)
-                ui.kit.field(mut v, "server", "Server", f.server, .Dark) { move c => Msg.ServerEdited(move c) }
+                put(mut v, "l1", l.say(.Server), 13.0, ui.FACE_MEDIUM, MUTED)
+                ui.kit.field(mut v, "server", l.say(.Server), f.server, .Dark) { move c => Msg.ServerEdited(move c) }
                 if f.with_token {
-                    put(mut v, "l2", "API token", 13.0, ui.FACE_MEDIUM, MUTED)
-                    ui.kit.field(mut v, "token", "API token", f.token, .Dark) { move c => Msg.TokenEdited(move c) }
+                    put(mut v, "l2", l.say(.ApiToken), 13.0, ui.FACE_MEDIUM, MUTED)
+                    ui.kit.field(mut v, "token", l.say(.ApiToken), f.token, .Dark) { move c => Msg.TokenEdited(move c) }
                 }
-                if w.sign_in is .Failed(why) { put(mut v, "why", why, 13.0, ui.FACE_MEDIUM, DOWN) }
+                if w.sign_in is .Failed(why) { put(mut v, "why", why.say(l), 13.0, ui.FACE_MEDIUM, DOWN) }
                 let starting = w.sign_in is .Starting
-                let label = if starting { "Connecting" } else if f.with_token { "Use this token" } else { "Sign in with the browser" }
+                let label = l.say(if starting { .Connecting } else if f.with_token { .UseToken } else { .SignInBrowser })
                 button(mut v, "go", label, .Primary, true, starting,
                     if f.with_token { .UseToken } else { .SignIn })
-                button(mut v, "other", if f.with_token { "Sign in with the browser instead" } else { "Use an API token instead" },
+                button(mut v, "other", l.say(if f.with_token { .BrowserInstead } else { .TokenInstead }),
                     .Ghost, true, false, .ToggleToken)
             }
         }

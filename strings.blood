@@ -1,0 +1,597 @@
+/// Every text the user reads, in each language, and the language to show.
+///
+/// The words of the dashboard come first (`web/dash0/src/locales` in `../solidping`), then those of `../esp32-display`.
+/// What comes from the server (names, regions, reasons) is shown as it is.
+namespace display
+
+/// In the order of the columns of `texts`.
+@derive(Copy, Eq, Show)
+pub enum Lang { English, French, German, Spanish, Italian, Portuguese, Polish, Dutch }
+
+pub const LANGS: [Lang; 8] = [.English, .French, .German, .Spanish, .Italian, .Portuguese, .Polish, .Dutch]
+
+/// As in the settings file.
+pub fn Lang.code(l: Lang) -> str {
+    match l {
+        .English => "en"
+        .French => "fr"
+        .German => "de"
+        .Spanish => "es"
+        .Italian => "it"
+        .Portuguese => "pt"
+        .Polish => "pl"
+        .Dutch => "nl"
+    }
+}
+
+/// In itself, whatever the language shown.
+pub fn Lang.name(l: Lang) -> str {
+    match l {
+        .English => "English"
+        .French => "Français"
+        .German => "Deutsch"
+        .Spanish => "Español"
+        .Italian => "Italiano"
+        .Portuguese => "Português (Brasil)"
+        .Polish => "Polski"
+        .Dutch => "Nederlands"
+    }
+}
+
+/// `fr`, `fr_FR.UTF-8` or `fr-CA`. Nothing for a language that has no texts here.
+pub fn read_lang(tag: str) -> Option<Lang> {
+    if tag.len() < 2 || (tag.len() > 2 && !(tag.byte(2) == '_' || tag.byte(2) == '-' || tag.byte(2) == '.' || tag.byte(2) == '@')) {
+        return .None
+    }
+    let code: view str = tag[0..2]
+    for l in LANGS { if l.code() == code { return .Some(l) } }
+    .None
+}
+
+/// The language of the computer. An application of macOS has no `LANG`: the system says it.
+pub fn system_lang() -> Lang needs { TraySys, std.sys.Env } {
+    for n in 0..16 {
+        let two = TraySys.language(n.to_u32())
+        if two == 0 { break }
+        for l in LANGS {
+            let code = l.code()
+            if code.byte(0).to_u32() * 256 + code.byte(1).to_u32() == two { return l }
+        }
+    }
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if std.sys.Env.var_non_empty(name) is .Some(tag) { return read_lang(tag) ?? .English }
+    }
+    .English
+}
+
+/// A text to show later, in the language of that moment.
+@derive(Eq, Show)
+pub struct Phrase { pub word: Word, pub arg: str = "" }
+
+pub fn Phrase.say(p: Phrase, l: Lang) -> str { l.with(p.word, p.arg) }
+
+pub fn Lang.say(l: Lang, w: Word) -> str { texts(w)[l.column()].clone() }
+
+/// The text with `arg` in place of its `%s`.
+pub fn Lang.with(l: Lang, w: Word, arg: str) -> str { fill(l.say(w), arg) }
+
+/// The form that goes with `n`.
+pub fn Lang.count(l: Lang, w: Word, n: u64) -> str {
+    let forms = l.say(w)
+    let left = plural_form(l, n)
+    let out = ""
+    // Two forms are enough where few and many are the same, one where the number changes nothing.
+    for form in forms.split("|") {
+        out = "$form"
+        if left == 0 { break }
+        left -= 1
+    }
+    fill(out, "$n")
+}
+
+priv fn Lang.column(l: Lang) -> u64 {
+    for n in 0..LANGS.len() { if LANGS[n] == l { return n } }
+    0
+}
+
+/// 0: one, 1: few, 2: many.
+priv fn plural_form(l: Lang, n: u64) -> u64 {
+    if n == 1 || (n == 0 && (l == Lang.French || l == Lang.Portuguese)) { return 0 }
+    let unit = n % 10
+    let teens = n % 100
+    if l == Lang.Polish && (unit < 2 || unit > 4 || (teens >= 12 && teens <= 14)) { 2 } else { 1 }
+}
+
+priv fn fill(text: str, arg: str) -> str {
+    match try text.find("%s") {
+        .Ok(at) => "${text[0..at]}$arg${text[at + 2..]}"
+        .Err(_) => text.clone()
+    }
+}
+
+@derive(Copy, Eq, Show, std.Variants)
+pub enum Word {
+    Down, Degraded, SloBurn, Critical, Major, Minor, Validating, Warning, NoData, Up, Days, Ago, Live, Every30s,
+    Connecting, Reconnecting, NotLive, NotReached, LastData, Dashboard, Settings, Back, ReadingBoard,
+    ConnectingToServer, LastUpdate, MayHaveChanged, OpenIncidents, NotAcknowledged, AllAcknowledged, FailingChecks,
+    NoIncident, SilentChecks, NothingElse, AllClear, WasClear, ChecksUp, Warnings, NValidating, Incidents,
+    ChecksToSee, AndMore, Acknowledge, Acknowledged, Again, Named, InPlace, IncidentN, Open, Quit, NotSignedIn,
+    MoveProgram, Language, Automatic, ShowHeard, Off, On, WhatHeard, Updates, VersionN, LookFor, Manual,
+    OnlyWhenAsked, EveryHours, StartsAlone, Looking, Latest, NoUpdateSite, NotInstalled, Installed, Available,
+    Restart, Download, UpdateNow, NotInBuild, TurnedOff, NoOwnFile, SignedInTo, SignOut, SignedOut, SignInAgain,
+    Approve, OpenBrowser, Cancel, Server, ApiToken, UseToken, SignInBrowser, BrowserInstead, TokenInstead,
+    NoDeviceSignIn, SignInRefused, CodeExpired, TokenRefused, HttpStatus, NotSolidPing, NoAddress, NoAnswer,
+    NotSecure, TooLong, NotAnAddress, ConnectionFailed, CannotRead
+}
+
+/// `one|few|many` is a plural, read by `Lang.count`.
+/// English, French, German, Spanish, Italian, Portuguese (Brazil), Polish, Dutch.
+pub fn texts(w: Word) -> [str; 8] {
+    match w {
+        // Statuses and kinds of incident
+        .Down => ["Down", "En panne", "Ausgefallen", "Caído", "Non attivo", "Fora do ar", "Niedostępny", "Down"]
+        .Degraded => [
+            "Degraded", "Dégradé", "Beeinträchtigt", "Degradado", "Degradato", "Degradado", "Ograniczony",
+            "Verminderd"
+        ]
+        .SloBurn => [
+            "SLO burn", "Conso SLO", "SLO-Burn", "Consumo SLO", "Consumo SLO", "Queima SLO", "Spalanie SLO",
+            "SLO-verbruik"
+        ]
+        .Critical => ["Critical", "Critique", "Kritisch", "Crítico", "Critico", "Crítico", "Krytyczny", "Kritiek"]
+        .Major => ["Major", "Majeur", "Schwerwiegend", "Mayor", "Grave", "Maior", "Poważny", "Ernstig"]
+        .Minor => ["Minor", "Mineur", "Gering", "Menor", "Minore", "Menor", "Drobny", "Klein"]
+        .Validating => [
+            "Validating", "En validation", "Wird geprüft", "Validando", "In verifica", "Validando", "Weryfikowanie",
+            "Wordt getest"
+        ]
+        .Warning => [
+            "Warning", "Avertissement", "Warnung", "Advertencia", "Avviso", "Aviso", "Ostrzeżenie", "Waarschuwing"
+        ]
+        .NoData => [
+            "No data", "Muette", "Keine Daten", "Sin datos", "Senza dati", "Sem dados", "Brak danych", "Geen data"
+        ]
+        .Up => ["Up", "Opérationnel", "Aktiv", "Activo", "Attivo", "Operacional", "Dostępny", "Operationeel"]
+        // Durations
+        .Days => ["%s d", "%s j", "%s T", "%s d", "%s g", "%s d", "%s d", "%s d"]
+        .Ago => ["%s ago", "il y a %s", "vor %s", "hace %s", "%s fa", "há %s", "%s temu", "%s geleden"]
+        // The top bar
+        .Live => ["Live", "En direct", "Live", "En vivo", "Live", "Ao vivo", "Na żywo", "Live"]
+        .Every30s => [
+            "Every 30 s", "Toutes les 30 s", "Alle 30 s", "Cada 30 s", "Ogni 30 s", "A cada 30 s", "Co 30 s",
+            "Elke 30 s"
+        ]
+        .Connecting => [
+            "Connecting", "Connexion", "Verbindung", "Conectando", "Connessione", "Conectando", "Łączenie",
+            "Verbinden"
+        ]
+        .Reconnecting => [
+            "Reconnecting", "Reconnexion", "Neuverbindung", "Reconectando", "Riconnessione", "Reconectando",
+            "Ponowne łączenie", "Opnieuw verbinden"
+        ]
+        .NotLive => [
+            "Not live", "Pas en direct", "Nicht live", "Sin conexión", "Non live", "Sem conexão", "Nie na żywo",
+            "Niet live"
+        ]
+        .NotReached => [
+            "Server not reached", "Serveur injoignable", "Server nicht erreichbar", "El servidor no responde",
+            "Server irraggiungibile", "O servidor não responde", "Serwer nie odpowiada", "Server niet bereikbaar"
+        ]
+        .LastData => [
+            "Last data received %s ago", "Dernières données reçues il y a %s", "Letzte Daten vor %s empfangen",
+            "Últimos datos recibidos hace %s", "Ultimi dati ricevuti %s fa", "Últimos dados recebidos há %s",
+            "Ostatnie dane odebrane %s temu", "Laatste data %s geleden ontvangen"
+        ]
+        .Dashboard => [
+            "Dashboard", "Tableau de bord", "Dashboard", "Panel", "Cruscotto", "Painel", "Panel", "Dashboard"
+        ]
+        .Settings => [
+            "Settings", "Réglages", "Einstellungen", "Ajustes", "Impostazioni", "Configurações", "Ustawienia",
+            "Instellingen"
+        ]
+        .Back => ["Back", "Retour", "Zurück", "Volver", "Indietro", "Voltar", "Wstecz", "Terug"]
+        // The board
+        .ReadingBoard => [
+            "Reading the incidents and checks of your organization",
+            "Lecture des incidents et des sondes de votre organisation",
+            "Vorfälle und Checks Ihrer Organisation werden gelesen",
+            "Leyendo los incidentes y los chequeos de su organización",
+            "Lettura degli incidenti e dei controlli della tua organizzazione",
+            "Lendo os incidentes e os monitores da sua organização",
+            "Wczytywanie incydentów i kontroli Twojej organizacji",
+            "Incidenten en checks van je organisatie worden gelezen"
+        ]
+        .ConnectingToServer => [
+            "Connecting to the server", "Connexion au serveur", "Verbindung mit dem Server",
+            "Conectando al servidor", "Connessione al server", "Conectando ao servidor", "Łączenie z serwerem",
+            "Verbinden met de server"
+        ]
+        .LastUpdate => [
+            "Last update %s ago", "Dernière mise à jour il y a %s", "Letzte Aktualisierung vor %s",
+            "Última actualización hace %s", "Ultimo aggiornamento %s fa", "Última atualização há %s",
+            "Ostatnia aktualizacja %s temu", "Laatste update %s geleden"
+        ]
+        .MayHaveChanged => [
+            "What follows may have changed since", "La suite a pu changer depuis",
+            "Das Folgende kann sich seitdem geändert haben", "Lo que sigue puede haber cambiado desde entonces",
+            "Quanto segue può essere cambiato nel frattempo", "O que segue pode ter mudado desde então",
+            "Poniższe dane mogły się od tego czasu zmienić", "Wat volgt kan sindsdien veranderd zijn"
+        ]
+        .OpenIncidents => [
+            "%s open incident|%s open incidents", "%s incident ouvert|%s incidents ouverts",
+            "%s offener Vorfall|%s offene Vorfälle", "%s incidente abierto|%s incidentes abiertos",
+            "%s incidente aperto|%s incidenti aperti", "%s incidente aberto|%s incidentes abertos",
+            "%s otwarty incydent|%s otwarte incydenty|%s otwartych incydentów", "%s open incident|%s open incidenten"
+        ]
+        .NotAcknowledged => [
+            "%s not acknowledged", "%s non acquitté|%s non acquittés", "%s nicht bestätigt", "%s sin reconocer",
+            "%s non in carico", "%s não confirmado|%s não confirmados", "%s bez potwierdzenia", "%s niet bevestigd"
+        ]
+        .AllAcknowledged => [
+            "Acknowledged|All acknowledged", "Acquitté|Tous acquittés", "Bestätigt|Alle bestätigt",
+            "Reconocido|Todos reconocidos", "Preso in carico|Tutti presi in carico", "Confirmado|Todos confirmados",
+            "Potwierdzony|Wszystkie potwierdzone", "Bevestigd|Alle bevestigd"
+        ]
+        .FailingChecks => [
+            "%s check is failing|%s checks are failing", "%s sonde en échec|%s sondes en échec",
+            "%s gestörter Check|%s gestörte Checks", "%s chequeo con fallo|%s chequeos con fallo",
+            "%s controllo in errore|%s controlli in errore", "%s monitor com falha|%s monitores com falha",
+            "%s błędna kontrola|%s błędne kontrole|%s błędnych kontroli", "%s falende check|%s falende checks"
+        ]
+        .NoIncident => [
+            "No incident is open", "Aucun incident ouvert", "Keine offenen Vorfälle", "Sin incidentes abiertos",
+            "Nessun incidente aperto", "Nenhum incidente aberto", "Brak otwartych incydentów", "Geen open incidenten"
+        ]
+        .SilentChecks => [
+            "%s check without data|%s checks without data", "%s sonde muette|%s sondes muettes",
+            "%s Check ohne Daten|%s Checks ohne Daten", "%s chequeo sin datos|%s chequeos sin datos",
+            "%s controllo senza dati|%s controlli senza dati", "%s monitor sem dados|%s monitores sem dados",
+            "%s kontrola bez danych|%s kontrole bez danych|%s kontroli bez danych",
+            "%s check zonder data|%s checks zonder data"
+        ]
+        .NothingElse => [
+            "Nothing else fails", "Rien d’autre en échec", "Sonst ist nichts gestört", "No falla nada más",
+            "Nient’altro in errore", "Nada mais com falha", "Nic innego nie zawodzi", "Verder faalt er niets"
+        ]
+        .AllClear => [
+            "All systems operational", "Tout est opérationnel", "Alle Systeme in Ordnung", "Todo está operativo",
+            "Tutto è operativo", "Tudo está operacional", "Wszystko działa", "Alles is operationeel"
+        ]
+        .WasClear => [
+            "All was operational", "Tout était opérationnel", "Alles war in Ordnung", "Todo estaba operativo",
+            "Tutto era operativo", "Tudo estava operacional", "Wszystko działało", "Alles was operationeel"
+        ]
+        .ChecksUp => [
+            "%s check up|%s checks up", "%s sonde OK|%s sondes OK", "%s Check OK|%s Checks OK",
+            "%s chequeo OK|%s chequeos OK", "%s controllo OK|%s controlli OK", "%s monitor OK|%s monitores OK",
+            "%s kontrola OK|%s kontrole OK|%s kontroli OK", "%s check OK|%s checks OK"
+        ]
+        .Warnings => [
+            "%s warning|%s warnings", "%s alerte|%s alertes", "%s Warnung|%s Warnungen", "%s aviso|%s avisos",
+            "%s avviso|%s avvisi", "%s aviso|%s avisos", "%s uwaga|%s uwagi|%s uwag",
+            "%s waarschuwing|%s waarschuwingen"
+        ]
+        .NValidating => [
+            "%s validating", "%s en validation", "%s in Prüfung", "%s validando", "%s in verifica", "%s validando",
+            "%s w toku", "%s in test"
+        ]
+        .Incidents => [
+            "Incidents", "Incidents", "Vorfälle", "Incidentes", "Incidenti", "Incidentes", "Incydenty", "Incidenten"
+        ]
+        .ChecksToSee => [
+            "Checks to look at", "Sondes à surveiller", "Checks, die Aufmerksamkeit brauchen",
+            "Chequeos que conviene mirar", "Controlli da tenere d’occhio", "Monitores que vale conferir",
+            "Kontrole, którym warto się przyjrzeć", "Checks om te bekijken"
+        ]
+        .AndMore => [
+            "and %s more", "et %s de plus", "und %s weitere", "y %s más", "e altri %s", "e mais %s", "i jeszcze %s",
+            "en nog %s"
+        ]
+        .Acknowledge => [
+            "Acknowledge", "Acquitter", "Bestätigen", "Reconocer", "Prendi in carico", "Confirmar", "Potwierdź",
+            "Bevestigen"
+        ]
+        .Acknowledged => [
+            "Acknowledged", "Acquitté", "Bestätigt", "Reconocido", "Preso in carico", "Confirmado", "Potwierdzony",
+            "Bevestigd"
+        ]
+        // Notifications and the tray
+        .Again => [
+            "%s again", "%s à nouveau", "%s (erneut)", "%s de nuevo", "%s di nuovo", "%s de novo", "%s (ponownie)",
+            "%s (opnieuw)"
+        ]
+        .Named => ["%s: ", "%s : ", "%s: ", "%s: ", "%s: ", "%s: ", "%s: ", "%s: "]
+        .InPlace => [" in %s", " (%s)", " in %s", " en %s", " (%s)", " em %s", " (%s)", " in %s"]
+        .IncidentN => [
+            "Incident #%s", "Incident #%s", "Vorfall #%s", "Incidente #%s", "Incidente #%s", "Incidente #%s",
+            "Incydent #%s", "Incident #%s"
+        ]
+        .Open => ["Open", "Ouvrir", "Öffnen", "Abrir", "Apri", "Abrir", "Otwórz", "Openen"]
+        .Quit => ["Quit", "Quitter", "Beenden", "Salir", "Esci", "Sair", "Zakończ", "Afsluiten"]
+        .NotSignedIn => [
+            "Not signed in", "Non connecté", "Nicht angemeldet", "Sesión cerrada", "Accesso non attivo",
+            "Sem acesso", "Nie zalogowano", "Niet ingelogd"
+        ]
+        .MoveProgram => [
+            "No notifications from this folder: move the program to your Applications",
+            "Pas de notifications depuis ce dossier : placez le programme dans vos Applications",
+            "Keine Mitteilungen aus diesem Ordner: Bewegen Sie das Programm in Ihre Programme",
+            "Sin notificaciones desde esta carpeta: mueva el programa a sus Aplicaciones",
+            "Nessuna notifica da questa cartella: sposta il programma in Applicazioni",
+            "Sem notificações nesta pasta: mova o programa para Aplicativos",
+            "Brak powiadomień z tego folderu: przenieś program do Aplikacji",
+            "Geen meldingen vanuit deze map: verplaats het programma naar Apps"
+        ]
+        // Settings
+        .Language => ["Language", "Langue", "Sprache", "Idioma", "Lingua", "Idioma", "Język", "Taal"]
+        .Automatic => [
+            "Automatic", "Automatique", "Automatisch", "Automático", "Automatica", "Automático", "Automatyczny",
+            "Automatisch"
+        ]
+        .ShowHeard => [
+            "Show last contact", "Dernier contact visible", "Letzten Kontakt zeigen", "Ver último contacto",
+            "Mostra ultimo contatto", "Ver último contato", "Pokaż ostatni kontakt", "Toon laatste contact"
+        ]
+        .Off => ["Off", "Désactivé", "Aus", "Desactivado", "Disattivato", "Desligado", "Wyłączony", "Uit"]
+        .On => ["On", "Activé", "Ein", "Activado", "Attivo", "Ligado", "Włączony", "Aan"]
+        .WhatHeard => [
+            "The seconds since the server last sent something, in the top bar.",
+            "Les secondes depuis le dernier envoi du serveur, dans la barre du haut.",
+            "Die Sekunden seit der letzten Nachricht des Servers, in der oberen Leiste.",
+            "Los segundos desde el último envío del servidor, en la barra superior.",
+            "I secondi dall’ultimo invio del server, nella barra in alto.",
+            "Os segundos desde o último envio do servidor, na barra superior.",
+            "Sekundy od ostatniej wiadomości serwera, na górnym pasku.",
+            "De seconden sinds het laatste bericht van de server, in de bovenste balk."
+        ]
+        // Updates
+        .Updates => [
+            "Updates", "Mises à jour", "Updates", "Actualizaciones", "Aggiornamenti", "Atualizações", "Aktualizacje",
+            "Updates"
+        ]
+        .VersionN => [
+            "Version %s", "Version %s", "Version %s", "Versión %s", "Versione %s", "Versão %s", "Wersja %s",
+            "Versie %s"
+        ]
+        .LookFor => [
+            "Look for a new version", "Rechercher une nouvelle version", "Nach einer neuen Version suchen",
+            "Buscar una nueva versión", "Cerca una nuova versione", "Procurar uma nova versão",
+            "Szukaj nowej wersji", "Zoeken naar een nieuwe versie"
+        ]
+        .Manual => ["Manual", "Manuel", "Manuell", "Manual", "Manuale", "Manual", "Ręcznie", "Handmatig"]
+        .OnlyWhenAsked => [
+            "Only when you press “%s”.", "Seulement quand vous cliquez sur « %s ».",
+            "Nur, wenn Sie auf „%s“ klicken.", "Solo cuando pulsa «%s».", "Solo quando premi «%s».",
+            "Só quando você clica em “%s”.", "Tylko gdy klikniesz „%s”.", "Alleen als je op ‘%s’ klikt."
+        ]
+        .EveryHours => [
+            "Every hour.|Every %s hours.", "Toutes les heures.|Toutes les %s heures.",
+            "Jede Stunde.|Alle %s Stunden.", "Cada hora.|Cada %s horas.", "Ogni ora.|Ogni %s ore.",
+            "A cada hora.|A cada %s horas.", "Co godzinę.|Co %s godziny.|Co %s godzin.", "Elk uur.|Elke %s uur."
+        ]
+        .StartsAlone => [
+            "The new version starts by itself, while nobody uses the computer or this window is closed.",
+            "La nouvelle version démarre toute seule, quand personne n’utilise l’ordinateur ou que cette fenêtre est fermée.",
+            "Die neue Version startet von selbst, wenn niemand den Computer benutzt oder dieses Fenster geschlossen ist.",
+            "La nueva versión se inicia sola, cuando nadie usa el equipo o esta ventana está cerrada.",
+            "La nuova versione si avvia da sola, quando nessuno usa il computer o questa finestra è chiusa.",
+            "A nova versão inicia sozinha, quando ninguém usa o computador ou esta janela está fechada.",
+            "Nowa wersja uruchamia się sama, gdy nikt nie używa komputera lub to okno jest zamknięte.",
+            "De nieuwe versie start vanzelf, als niemand de computer gebruikt of dit venster gesloten is."
+        ]
+        .Looking => [
+            "Looking for a new version…", "Recherche d’une nouvelle version…", "Neue Version wird gesucht…",
+            "Buscando una nueva versión…", "Ricerca di una nuova versione…", "Procurando uma nova versão…",
+            "Szukanie nowej wersji…", "Zoeken naar een nieuwe versie…"
+        ]
+        .Latest => [
+            "This is the latest version.", "C’est la dernière version.", "Dies ist die neueste Version.",
+            "Esta es la última versión.", "Questa è l’ultima versione.", "Esta é a versão mais recente.",
+            "To jest najnowsza wersja.", "Dit is de nieuwste versie."
+        ]
+        .NoUpdateSite => [
+            "No answer from the update site.", "Le site des mises à jour ne répond pas.",
+            "Die Update-Website antwortet nicht.", "El sitio de actualizaciones no responde.",
+            "Il sito degli aggiornamenti non risponde.", "O site de atualizações não responde.",
+            "Strona aktualizacji nie odpowiada.", "Geen antwoord van de updatesite."
+        ]
+        .NotInstalled => [
+            "Version %s could not be installed.", "La version %s n’a pas pu être installée.",
+            "Version %s konnte nicht installiert werden.", "No se pudo instalar la versión %s.",
+            "Impossibile installare la versione %s.", "Não foi possível instalar a versão %s.",
+            "Nie udało się zainstalować wersji %s.", "Kan versie %s niet installeren."
+        ]
+        .Installed => [
+            "Version %s is installed.", "La version %s est installée.", "Version %s ist installiert.",
+            "La versión %s está instalada.", "La versione %s è installata.", "A versão %s está instalada.",
+            "Wersja %s jest zainstalowana.", "Versie %s is geïnstalleerd."
+        ]
+        .Available => [
+            "Version %s is available, but this program cannot replace itself.",
+            "La version %s est disponible, mais ce programme ne peut pas se remplacer.",
+            "Version %s ist verfügbar, aber dieses Programm kann sich nicht selbst ersetzen.",
+            "La versión %s está disponible, pero este programa no puede reemplazarse.",
+            "La versione %s è disponibile, ma questo programma non può sostituirsi.",
+            "A versão %s está disponível, mas este programa não pode se substituir.",
+            "Wersja %s jest dostępna, ale ten program nie może sam się zastąpić.",
+            "Versie %s is beschikbaar, maar dit programma kan zichzelf niet vervangen."
+        ]
+        .Restart => [
+            "Restart", "Redémarrer", "Neu starten", "Reiniciar", "Riavvia", "Reiniciar", "Uruchom ponownie",
+            "Herstarten"
+        ]
+        .Download => [
+            "Download", "Télécharger", "Herunterladen", "Descargar", "Scarica", "Baixar", "Pobierz", "Downloaden"
+        ]
+        .UpdateNow => [
+            "Update now", "Mettre à jour", "Jetzt aktualisieren", "Actualizar ahora", "Aggiorna ora",
+            "Atualizar agora", "Aktualizuj teraz", "Nu bijwerken"
+        ]
+        .NotInBuild => [
+            "This build does not update itself. Install a new version by hand.",
+            "Cette version ne se met pas à jour seule. Installez la nouvelle vous-même.",
+            "Diese Version aktualisiert sich nicht selbst. Installieren Sie eine neue von Hand.",
+            "Esta versión no se actualiza sola. Instale una nueva a mano.",
+            "Questa versione non si aggiorna da sola. Installane una nuova a mano.",
+            "Esta versão não se atualiza sozinha. Instale uma nova manualmente.",
+            "Ta wersja nie aktualizuje się sama. Zainstaluj nową ręcznie.",
+            "Deze versie werkt zichzelf niet bij. Installeer zelf een nieuwe."
+        ]
+        .TurnedOff => [
+            "SOLIDPING_DISPLAY_UPDATE turns the updates off.",
+            "SOLIDPING_DISPLAY_UPDATE désactive les mises à jour.",
+            "SOLIDPING_DISPLAY_UPDATE schaltet die Updates aus.",
+            "SOLIDPING_DISPLAY_UPDATE desactiva las actualizaciones.",
+            "SOLIDPING_DISPLAY_UPDATE disattiva gli aggiornamenti.",
+            "SOLIDPING_DISPLAY_UPDATE desliga as atualizações.", "SOLIDPING_DISPLAY_UPDATE wyłącza aktualizacje.",
+            "SOLIDPING_DISPLAY_UPDATE zet de updates uit."
+        ]
+        .NoOwnFile => [
+            "This program cannot find its own file, so it cannot update itself.",
+            "Ce programme ne trouve pas son propre fichier : il ne peut pas se mettre à jour.",
+            "Dieses Programm findet seine eigene Datei nicht und kann sich nicht aktualisieren.",
+            "Este programa no encuentra su propio archivo, así que no puede actualizarse.",
+            "Questo programma non trova il proprio file, quindi non può aggiornarsi.",
+            "Este programa não encontra o próprio arquivo, então não pode se atualizar.",
+            "Ten program nie znajduje własnego pliku, więc nie może się zaktualizować.",
+            "Dit programma vindt zijn eigen bestand niet en kan zich dus niet bijwerken."
+        ]
+        // The server and the sign-in
+        .SignedInTo => [
+            "Signed in to %s", "Connecté à %s", "Angemeldet bei %s", "Sesión iniciada en %s", "Accesso a %s",
+            "Conectado a %s", "Zalogowano do %s", "Ingelogd bij %s"
+        ]
+        .SignOut => [
+            "Sign out", "Se déconnecter", "Abmelden", "Cerrar sesión", "Esci", "Sair", "Wyloguj", "Uitloggen"
+        ]
+        .SignedOut => [
+            "Signed out by the server", "Déconnecté par le serveur", "Vom Server abgemeldet",
+            "El servidor cerró la sesión", "Disconnesso dal server", "Desconectado pelo servidor",
+            "Wylogowano przez serwer", "Uitgelogd door de server"
+        ]
+        .SignInAgain => [
+            "The token was revoked or expired: sign in again",
+            "Le jeton a été révoqué ou a expiré : reconnectez-vous",
+            "Das Token wurde widerrufen oder ist abgelaufen: Melden Sie sich erneut an",
+            "El token fue revocado o caducó: inicie sesión de nuevo",
+            "Il token è stato revocato o è scaduto: accedi di nuovo",
+            "O token foi revogado ou expirou: entre de novo",
+            "Token został unieważniony lub wygasł: zaloguj się ponownie",
+            "Het token is ingetrokken of verlopen: log opnieuw in"
+        ]
+        .Approve => [
+            "Approve this display in your browser. The page must show the same code:",
+            "Approuvez cet écran dans votre navigateur. La page doit montrer le même code :",
+            "Genehmigen Sie diese Anzeige in Ihrem Browser. Die Seite muss denselben Code zeigen:",
+            "Apruebe esta pantalla en su navegador. La página debe mostrar el mismo código:",
+            "Approva questo schermo nel browser. La pagina deve mostrare lo stesso codice:",
+            "Aprove esta tela no seu navegador. A página deve mostrar o mesmo código:",
+            "Zatwierdź ten ekran w przeglądarce. Strona musi pokazywać ten sam kod:",
+            "Keur dit scherm goed in je browser. De pagina moet dezelfde code tonen:"
+        ]
+        .OpenBrowser => [
+            "Open the browser", "Ouvrir le navigateur", "Browser öffnen", "Abrir el navegador", "Apri il browser",
+            "Abrir o navegador", "Otwórz przeglądarkę", "Browser openen"
+        ]
+        .Cancel => ["Cancel", "Annuler", "Abbrechen", "Cancelar", "Annulla", "Cancelar", "Anuluj", "Annuleren"]
+        .Server => ["Server", "Serveur", "Server", "Servidor", "Server", "Servidor", "Serwer", "Server"]
+        .ApiToken => [
+            "API token", "Jeton d’API", "API-Token", "Token de API", "Token API", "Token de API", "Token API",
+            "API-token"
+        ]
+        .UseToken => [
+            "Use this token", "Utiliser ce jeton", "Dieses Token verwenden", "Usar este token", "Usa questo token",
+            "Usar este token", "Użyj tego tokena", "Dit token gebruiken"
+        ]
+        .SignInBrowser => [
+            "Sign in with the browser", "Se connecter avec le navigateur", "Mit dem Browser anmelden",
+            "Iniciar sesión con el navegador", "Accedi con il browser", "Entrar com o navegador",
+            "Zaloguj się przez przeglądarkę", "Inloggen met de browser"
+        ]
+        .BrowserInstead => [
+            "Sign in with the browser instead", "Se connecter plutôt avec le navigateur",
+            "Stattdessen mit dem Browser anmelden", "Iniciar sesión con el navegador",
+            "Accedi invece con il browser", "Entrar com o navegador", "Zaloguj się jednak przez przeglądarkę",
+            "Toch inloggen met de browser"
+        ]
+        .TokenInstead => [
+            "Use an API token instead", "Utiliser plutôt un jeton d’API", "Stattdessen ein API-Token verwenden",
+            "Usar un token de API", "Usa invece un token API", "Usar um token de API",
+            "Użyj zamiast tego tokena API", "Toch een API-token gebruiken"
+        ]
+        // What went wrong
+        .NoDeviceSignIn => [
+            "This server has no sign-in for devices: use an API token",
+            "Ce serveur ne connecte pas les appareils : utilisez un jeton d’API",
+            "Dieser Server hat keine Anmeldung für Geräte: Verwenden Sie ein API-Token",
+            "Este servidor no admite el inicio de sesión de dispositivos: use un token de API",
+            "Questo server non ha un accesso per dispositivi: usa un token API",
+            "Este servidor não tem acesso para dispositivos: use um token de API",
+            "Ten serwer nie ma logowania dla urządzeń: użyj tokena API",
+            "Deze server heeft geen login voor apparaten: gebruik een API-token"
+        ]
+        .SignInRefused => [
+            "The sign-in was refused in the browser", "La connexion a été refusée dans le navigateur",
+            "Die Anmeldung wurde im Browser abgelehnt", "El inicio de sesión fue rechazado en el navegador",
+            "L’accesso è stato rifiutato nel browser", "O acesso foi recusado no navegador",
+            "Logowanie odrzucono w przeglądarce", "De login is geweigerd in de browser"
+        ]
+        .CodeExpired => [
+            "The code expired", "Le code a expiré", "Der Code ist abgelaufen", "El código caducó",
+            "Il codice è scaduto", "O código expirou", "Kod wygasł", "De code is verlopen"
+        ]
+        .TokenRefused => [
+            "The server refuses the token", "Le serveur refuse le jeton", "Der Server lehnt das Token ab",
+            "El servidor rechaza el token", "Il server rifiuta il token", "O servidor recusa o token",
+            "Serwer odrzuca token", "De server weigert het token"
+        ]
+        .HttpStatus => [
+            "The server answered HTTP %s", "Le serveur a répondu HTTP %s", "Der Server antwortete mit HTTP %s",
+            "El servidor respondió HTTP %s", "Il server ha risposto HTTP %s", "O servidor respondeu HTTP %s",
+            "Serwer odpowiedział HTTP %s", "De server antwoordde HTTP %s"
+        ]
+        .NotSolidPing => [
+            "The server sent an answer that is not SolidPing's",
+            "La réponse du serveur n’est pas celle d’un SolidPing",
+            "Die Antwort des Servers stammt nicht von SolidPing", "La respuesta del servidor no es de SolidPing",
+            "La risposta del server non è di SolidPing", "A resposta do servidor não é do SolidPing",
+            "Odpowiedź serwera nie pochodzi z SolidPing", "Het antwoord van de server is niet van SolidPing"
+        ]
+        .NoAddress => [
+            "No address for %s", "Aucune adresse pour %s", "Keine Adresse für %s", "Ninguna dirección para %s",
+            "Nessun indirizzo per %s", "Nenhum endereço para %s", "Brak adresu dla %s", "Geen adres voor %s"
+        ]
+        .NoAnswer => [
+            "The server does not answer", "Le serveur ne répond pas", "Der Server antwortet nicht",
+            "El servidor no responde", "Il server non risponde", "O servidor não responde", "Serwer nie odpowiada",
+            "De server antwoordt niet"
+        ]
+        .NotSecure => [
+            "No secure connection: %s", "Pas de connexion sécurisée : %s", "Keine sichere Verbindung: %s",
+            "Sin conexión segura: %s", "Nessuna connessione sicura: %s", "Sem conexão segura: %s",
+            "Brak bezpiecznego połączenia: %s", "Geen veilige verbinding: %s"
+        ]
+        .TooLong => [
+            "The server takes too long to answer", "Le serveur met trop de temps à répondre",
+            "Der Server braucht zu lange für eine Antwort", "El servidor tarda demasiado en responder",
+            "Il server impiega troppo tempo a rispondere", "O servidor demora demais para responder",
+            "Serwer zbyt długo nie odpowiada", "De server doet te lang over een antwoord"
+        ]
+        .NotAnAddress => [
+            "This is not a server address", "Ce n’est pas une adresse de serveur", "Das ist keine Serveradresse",
+            "Esto no es una dirección de servidor", "Questo non è un indirizzo di server",
+            "Isto não é um endereço de servidor", "To nie jest adres serwera", "Dit is geen serveradres"
+        ]
+        .ConnectionFailed => [
+            "The connection failed", "La connexion a échoué", "Die Verbindung ist fehlgeschlagen",
+            "La conexión falló", "La connessione non è riuscita", "A conexão falhou", "Połączenie nie powiodło się",
+            "De verbinding is mislukt"
+        ]
+        .CannotRead => [
+            "The answer of the server cannot be read", "La réponse du serveur est illisible",
+            "Die Antwort des Servers ist nicht lesbar", "No se puede leer la respuesta del servidor",
+            "La risposta del server non è leggibile", "Não é possível ler a resposta do servidor",
+            "Nie można odczytać odpowiedzi serwera", "Het antwoord van de server is onleesbaar"
+        ]
+    }
+}

@@ -24,6 +24,10 @@ window for macOS and Linux. No browser and no Electron: one 3 MB program.
 - Never shows old news as live: "Reconnecting", then "Not live" after 1 minute and "Server not reached" after 3.
 - Counts the seconds since the server last sent something, in the top bar. The number goes back to 0 at least every 25
   seconds (30 without live updates): it proves that the server is there. Settings hides it.
+- Speaks English, French, German, Spanish, Italian, Portuguese (Brazil), Polish and Dutch: the language of your computer,
+  or the one you choose in Settings.
+
+![The same incidents in French and in Polish](docs/languages.png)
 
 ## Install
 
@@ -55,7 +59,7 @@ puts it in its own place. The new version starts by itself, with the window as i
 - otherwise when nobody has touched the computer for 10 minutes. macOS says it, and on Linux GNOME and KDE on X11. On
   another desktop the window offers to restart until you do, or until you close it.
 
-![The settings, with the version and how often to look for a new one](docs/settings.png)
+![The settings, with the language, the version and how often to look for a new one](docs/settings.png)
 
 Settings shows the version that runs and sets how often to look: every hour, 6, 12, 24, 48 or 96 hours, up to a quarter
 longer so that all displays do not ask at the same time, or only when you ask (Manual). "Update now" looks at once, and

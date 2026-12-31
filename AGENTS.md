@@ -12,6 +12,7 @@ server is heard, a colour always with an icon and a word, incidents above failin
 - `actions.blood`: the task for what the user asks (acknowledge, sign in, open a link), and `on_message`.
 - `state.blood`: what the tasks and the window share, behind one mutex. `model.blood`: incidents and checks.
 - `view.blood`: the window. `main.blood`: the loop that copies the shared state when its version moved.
+- `strings.blood`: every text the user reads, one column for each language of `../esp32-display`, and the choice of the language.
 - `tray.blood`: the icon in the tray or the menu bar, drawn by `native/tray_linux.c` (D-Bus, on its own thread) and
   `native/tray_mac.m`. `native/Info.plist` and `icon.png` make the macOS application (`scripts/package.sh`).
 - `settings.blood`: the settings file. `update.blood`: the task that installs new releases.
@@ -32,6 +33,10 @@ server is heard, a colour always with an icon and a word, incidents above failin
 - Closing the window hides it only while the tray icon is there. When the tray goes away, the window comes back: never leave
   a program that the user can neither see nor quit.
 - The macOS bundle id and the path of the program inside the application never change: updates and notifications rely on both.
+- A text for the user is a `Word` of `strings.blood` in every language, with the words of the dashboard (`web/dash0/src/locales`)
+  and of `ui/strings.def` in `../esp32-display`. A task keeps a `Phrase`, never a sentence: the language can change after it.
+  Look at the window in German, French and Polish after a change. Messages on stderr stay in English.
+- To add a language: a column in `texts`, `Lang` and `LANGS`, and `CFBundleLocalizations` in `native/Info.plist`.
 - No dependency outside those shipped with BLOOD, and libdbus on Linux.
 - Never name a real company: use `acme`. PR titles are conventional commits.
 

@@ -6,6 +6,8 @@
 @interface SolidPingTray : NSObject
 @property(strong) NSStatusItem *item;
 @property(strong) NSMenuItem *line;
+@property(strong) NSMenuItem *openItem;
+@property(strong) NSMenuItem *quitItem;
 @property BOOL hidden;
 @property uint32_t chosen;
 @property uint64_t host;
@@ -53,8 +55,10 @@ void solidping_tray_start(void) {
         tray.line = [menu addItemWithTitle:@"SolidPing" action:nil keyEquivalent:@""];
         tray.line.enabled = NO;
         [menu addItem:NSMenuItem.separatorItem];
-        [menu addItemWithTitle:@"Open" action:@selector(open:) keyEquivalent:@""].target = tray;
-        [menu addItemWithTitle:@"Quit" action:@selector(quit:) keyEquivalent:@""].target = tray;
+        tray.openItem = [menu addItemWithTitle:@"Open" action:@selector(open:) keyEquivalent:@""];
+        tray.openItem.target = tray;
+        tray.quitItem = [menu addItemWithTitle:@"Quit" action:@selector(quit:) keyEquivalent:@""];
+        tray.quitItem.target = tray;
         tray.item.menu = menu;
         [NSNotificationCenter.defaultCenter addObserver:tray selector:@selector(active:)
                                                    name:NSApplicationDidBecomeActiveNotification object:nil];
@@ -94,6 +98,25 @@ void solidping_tray_show(uint32_t glance, uint32_t count, const uint8_t *text, s
         tray.item.button.title = count ? [NSString stringWithFormat:@"%u", count] : @"";
         tray.item.button.toolTip = said;
         tray.line.title = said;
+    }
+}
+
+void solidping_tray_name(const uint8_t *open, size_t open_len, const uint8_t *quit, size_t quit_len) {
+    @autoreleasepool {
+        if (!tray) return;
+        tray.openItem.title = [[NSString alloc] initWithBytes:open length:open_len encoding:NSUTF8StringEncoding] ?: @"Open";
+        tray.quitItem.title = [[NSString alloc] initWithBytes:quit length:quit_len encoding:NSUTF8StringEncoding] ?: @"Quit";
+    }
+}
+
+uint32_t solidping_tray_language(uint32_t n) {
+    @autoreleasepool {
+        NSArray<NSString *> *all = NSLocale.preferredLanguages;
+        if (n >= all.count) return 0;
+        // Three letters are a language without texts here: "fil" is not "fi".
+        NSString *code = [all[n] componentsSeparatedByString:@"-"].firstObject;
+        if (code.length != 2) return 1;
+        return ((uint32_t)[code characterAtIndex:0] << 8) | [code characterAtIndex:1];
     }
 }
 
