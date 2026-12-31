@@ -5,7 +5,10 @@
 
 ### Features
 
-* smaller top bar and a minimum window size ([#20](https://github.com/solidping/desktop-display-blood-exp/issues/20)) ([640a9eb](https://github.com/solidping/desktop-display-blood-exp/commit/640a9ebf5f4da0bad982fba4313fccdae3ccca33))
+* **Smaller top bar:** it takes 31 px instead of 55, with the same content ([#20](https://github.com/solidping/desktop-display-blood-exp/issues/20)) ([640a9eb](https://github.com/solidping/desktop-display-blood-exp/commit/640a9ebf5f4da0bad982fba4313fccdae3ccca33))
+* **Minimum window size:** the window cannot be made smaller than 542 x 302, where the state and the five counts show without scrolling. A window that an older version left smaller opens at the minimum after the update ([#20](https://github.com/solidping/desktop-display-blood-exp/issues/20)) ([640a9eb](https://github.com/solidping/desktop-display-blood-exp/commit/640a9ebf5f4da0bad982fba4313fccdae3ccca33))
+* **Count labels:** they are a bit smaller and always on one line. In a narrow window they broke mid-word in German, French, Spanish, Portuguese, Polish and Dutch ([#20](https://github.com/solidping/desktop-display-blood-exp/issues/20)) ([640a9eb](https://github.com/solidping/desktop-display-blood-exp/commit/640a9ebf5f4da0bad982fba4313fccdae3ccca33))
+* **Sign-in:** the screen scrolls when the window is too low for it ([#20](https://github.com/solidping/desktop-display-blood-exp/issues/20)) ([640a9eb](https://github.com/solidping/desktop-display-blood-exp/commit/640a9ebf5f4da0bad982fba4313fccdae3ccca33))
 
 ## [0.6.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.5.0...v0.6.0) (2026-12-31)
 
