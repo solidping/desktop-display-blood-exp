@@ -29,6 +29,7 @@ server is heard, a colour always with an icon and a word, incidents above failin
   in use could no longer update. TLS is not audited: only the signature decides what is installed.
 - The version in use runs the new one with `--version` and `--check-updates` before it installs it, and starts it with
   `--resume <JSON>` (`Resume` in `state.blood`): keep all three, and give a new field of `Resume` or of the settings file a default.
+- Every screen works in the smallest window (`MIN_WIDTH`, `MIN_HEIGHT` in `state.blood`), in every language: scroll what is taller.
 - A window never appears or vanishes in front of somebody: `may_restart` decides when a new version starts by itself.
 - Closing the window hides it only while the tray icon is there. When the tray goes away, the window comes back: never leave
   a program that the user can neither see nor quit.

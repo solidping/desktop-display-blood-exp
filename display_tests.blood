@@ -236,6 +236,8 @@ test "a restart hands over the window and the incidents already seen" {
     assert read_resume(["solidping-display", "--resume"]).is_none()
     assert read_resume(["solidping-display", "--resume", "{}"]).is_none()
     state.width = 1.0
+    assert read_resume(["x", "--resume", std.json.encode(state)]) is .Some(r) && r.width == MIN_WIDTH && r.height == 700.0
+    state.width = -1.0
     assert read_resume(["x", "--resume", std.json.encode(state)]) is .Some(r) && r.width == 760.0 && r.height == 740.0
     // An incident that opened meanwhile alerts, those already seen do not.
     let w = World {}

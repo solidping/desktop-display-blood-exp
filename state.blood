@@ -150,12 +150,18 @@ pub struct Resume {
     pub known: Vec<i64>
 }
 
+/// The smallest window: the state and the five counts, without scrolling.
+pub const MIN_WIDTH: f32 = 542.0
+pub const MIN_HEIGHT: f32 = 302.0
+
 pub fn read_resume(args: [str]) -> Option<Resume> {
     for n in 0..args.len() {
         if args[n] != "--resume" || n + 1 == args.len() { continue }
         let r = try { std.json.decode<Resume>(args[n + 1])? } catch { std.json.Bad { .. } => return .None }
         // Never a window too small to use, or as large as a mistake.
-        if !(r.width >= 320.0 && r.width <= 16_000.0 && r.height >= 240.0 && r.height <= 16_000.0) { r.width = 760.0; r.height = 740.0 }
+        if !(r.width >= 1.0 && r.width <= 16_000.0 && r.height >= 1.0 && r.height <= 16_000.0) { r.width = 760.0; r.height = 740.0 }
+        r.width = std.num.max(r.width, MIN_WIDTH)
+        r.height = std.num.max(r.height, MIN_HEIGHT)
         return .Some(move r)
     }
     .None

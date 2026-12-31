@@ -76,7 +76,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
     while r.next(mut face,
         |f, mut sh| {
             sh.window_with(ui.app.MAIN, "SolidPing Display", ui.app.WindowSpec {
-                kind: .Standard { initial_size: size, visible: f.visible, close: .Ask }
+                kind: .Standard { initial_size: size, min: .Some(ui.Size { w: MIN_WIDTH, h: MIN_HEIGHT }), visible: f.visible, close: .Ask }
             })
             sh.on_close(.CloseWindow)
             sh.every("tick", std.time.seconds(5), .Tick)
