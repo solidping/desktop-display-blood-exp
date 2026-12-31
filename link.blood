@@ -10,8 +10,15 @@ priv const WAIT_NS: u64 = 500_000_000
 priv const SEND_NS: u64 = 10_000_000_000
 /// The server sends a ping every 25 s.
 priv const SILENCE_S: u64 = 40
-/// In case a message was lost.
-priv const FETCH_ANYWAY_S: u64 = 300
+/// In case a message was lost: a server that stops between a change and its message never sends it.
+priv const FETCH_ANYWAY_S: u64 = 3600
+/// The same with a server that also announces every run of every check. It may not announce every change.
+priv const FETCH_ANYWAY_OLD_SERVER_S: u64 = 300
+/// The kinds leave out `results`, the runs that change nothing.
+priv const SUBSCRIPTIONS: [str; 2] = [
+    "{\"type\":\"subscribe\",\"entity\":\"incidents\"}",
+    "{\"type\":\"subscribe\",\"entity\":\"checks\",\"kinds\":[\"created\",\"deleted\",\"config\",\"status\"]}",
+]
 /// Without a websocket.
 priv const POLL_S: u64 = 30
 /// How long to do without one when the server has live updates disabled.
@@ -41,7 +48,15 @@ pub fn update(w: std.sync.Shared<std.sync.Mutex<World>>, f: |mut World| -> ()) n
 
 /// What a message of the server asks for.
 @derive(Copy, Eq, Show)
-pub enum Ask { Nothing, Hello, Incidents, Checks, Everything }
+pub enum Ask {
+    Nothing
+    Hello
+    /// Nothing to read, but the server announces every change and only the changes.
+    OnlyChanges
+    Incidents
+    Checks
+    Everything
+}
 
 /// Unknown messages ask for nothing: a newer server may send more. None when the text is not JSON.
 pub fn read_message(text: str) -> Option<Ask> {
@@ -49,8 +64,10 @@ pub fn read_message(text: str) -> Option<Ask> {
     let kind = text_at(v, "type")
     if kind == "hello" { return .Some(.Hello) }
     if kind == "resync" { return .Some(.Everything) }
+    // Servers before 0.81 ignore the kinds and confirm the subscription without them.
+    if kind == "subscribed" { return .Some(if v.get_view("kinds").is_some() { .OnlyChanges } else { .Nothing }) }
     if kind != "update" { return .Some(.Nothing) }
-    // The server also says when a check ran without changing anything.
+    // Those servers also say when a check ran without changing anything.
     if v.get_view("kinds") is .Some(kinds) && kinds.len() == 1 {
         if kinds.at_view(0) is .Some(only) && (only.as_str() ?? "") == "results" { return .Some(.Nothing) }
     }
@@ -158,7 +175,7 @@ priv fn add(mut due: Due, ask: Ask) {
         .Incidents => due.incidents = true
         .Checks => due.checks = true
         .Everything => { due.incidents = true; due.checks = true }
-        .Nothing | .Hello => ()
+        .Nothing | .Hello | .OnlyChanges => ()
     }
 }
 
@@ -181,8 +198,7 @@ priv fn trace_event(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, event
 priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut conn: http.WsConn, mut board: Board) -> End
     needs { http.Client, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, tls.Tls } {
     try {
-        for entity in ["incidents", "checks"] {
-            let text = "{\"type\":\"subscribe\",\"entity\":\"$entity\"}"
+        for text in SUBSCRIPTIONS {
             conn.send_text(text, std.sys.Clock.now() + SEND_NS)?
             trace(w, epoch, .Sent, text)
         }
@@ -193,13 +209,18 @@ priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account
     let due = Due { incidents: true, checks: true }
     let last_heard = std.sys.Clock.now()
     let last_fetch: u64 = 0
+    let last_full = last_heard
+    let fetch_anyway_s = FETCH_ANYWAY_OLD_SERVER_S
     while current(w, epoch) {
         let now = std.sys.Clock.now()
         if now - last_heard > SILENCE_S * SECOND {
             trace(w, epoch, .Note, "nothing for $SILENCE_S s: connecting again")
             return .Lost
         }
-        if now - last_fetch > FETCH_ANYWAY_S * SECOND { due = Due { incidents: true, checks: true } }
+        if now - last_full > fetch_anyway_s * SECOND {
+            due = Due { incidents: true, checks: true }
+            last_full = now
+        }
         // At most one refresh per second, whatever the server says.
         let wait = WAIT_NS
         if due.incidents || due.checks {
@@ -228,6 +249,7 @@ priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account
                 match read_message(text) {
                     .Some(ask) => {
                         if ask == Ask.Hello { set_link(w, epoch, .Live) }
+                        if ask == Ask.OnlyChanges { fetch_anyway_s = FETCH_ANYWAY_S }
                         add(mut due, ask)
                     }
                     .None => std.sys.Stdio.eprintln("A message of the server is not JSON")
