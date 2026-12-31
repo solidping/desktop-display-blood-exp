@@ -31,6 +31,14 @@ window for macOS and Linux. No browser and no Electron: one 3 MB program.
 
 ![The same incidents in French and in Polish](docs/languages.png)
 
+### Websocket debug mode
+
+![The websocket messages below the checks, the newest first](docs/websocket.png)
+
+Turn it on in Settings to see every message of the websocket, sent (↑) and received (↓), with pings and closings. The last
+1000 lines are in a list below the checks, the newest first. Start the program from a terminal to have them there too, on
+stderr. Your token is in neither. It is off by default, and turning it off forgets the messages.
+
 ## Install
 
 Each [release](https://github.com/solidping/desktop-display-blood-exp/releases/latest) has one file per platform:

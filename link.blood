@@ -96,6 +96,18 @@ priv fn heard(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64) needs { std
     std.sync.Shared.with_mutex<World, ()>(w, |mut s| { if s.epoch == epoch { s.heard = now } })
 }
 
+/// Shows a message of the websocket in the window and on the console, in the debug mode. Never give it the token.
+priv fn trace(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, way: Way, text: str) needs { WakeSys, std.sys.Clock, std.sys.Stdio } {
+    if !std.sync.Shared.with_mutex<World, bool>(w, |mut s| s.show_wire && s.epoch == epoch) { return }
+    let now = std.sys.Clock.wall()
+    // Without a time zone: UTC.
+    let zone = try { std.sys.Clock.zone_offset(now)? } catch { std.sys.IoError { .. } => 0 }
+    let at = clock_text(now.ns / 1_000_000_000 + zone)
+    let said = plain(text)
+    std.sys.Stdio.eprintln("$at ${way.label()} $said")
+    update(w, |mut s| { if s.epoch == epoch { s.record(at, way, said) } })
+}
+
 priv fn set_link(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, link: Link) needs { WakeSys } {
     update(w, |mut s| {
         if s.epoch == epoch && s.link != link {
@@ -150,12 +162,30 @@ priv fn add(mut due: Due, ask: Ask) {
     }
 }
 
+/// What the server sent, and what BLOOD answers by itself.
+priv fn trace_event(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, event: Option<http.WsEvent>)
+    needs { WakeSys, std.sys.Clock, std.sys.Stdio } {
+    match event {
+        .Some(http.WsEvent.Message(http.WsMessage.Text(text))) => trace(w, epoch, .Received, text)
+        .Some(http.WsEvent.Message(http.WsMessage.Binary(data))) => trace(w, epoch, .Received, "binary, ${data.len()} bytes")
+        .Some(http.WsEvent.Ping(_)) => { trace(w, epoch, .Received, "ping"); trace(w, epoch, .Sent, "pong") }
+        .Some(http.WsEvent.Pong(_)) => trace(w, epoch, .Received, "pong")
+        .Some(http.WsEvent.Closed(http.WsClosed.Clean(http.WsClose.Status { code, reason }))) => trace(w, epoch, .Received, "close $code $reason")
+        .Some(http.WsEvent.Closed(http.WsClosed.Clean(http.WsClose.NoStatus))) => trace(w, epoch, .Received, "close")
+        .Some(http.WsEvent.Closed(http.WsClosed.Abnormal)) | .None => trace(w, epoch, .Note, "connection lost")
+        .Some(http.WsEvent.Opened { .. }) => ()
+    }
+}
+
 /// Follows an open websocket until it ends.
 priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, mut conn: http.WsConn, mut board: Board) -> End
     needs { http.Client, WakeSys, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.Stdio, tls.Tls } {
     try {
-        conn.send_text("{\"type\":\"subscribe\",\"entity\":\"incidents\"}", std.sys.Clock.now() + SEND_NS)?
-        conn.send_text("{\"type\":\"subscribe\",\"entity\":\"checks\"}", std.sys.Clock.now() + SEND_NS)?
+        for entity in ["incidents", "checks"] {
+            let text = "{\"type\":\"subscribe\",\"entity\":\"$entity\"}"
+            conn.send_text(text, std.sys.Clock.now() + SEND_NS)?
+            trace(w, epoch, .Sent, text)
+        }
     } catch {
         _ => { std.sys.Stdio.eprintln("The subscription was not sent"); return .Lost }
     }
@@ -165,7 +195,10 @@ priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account
     let last_fetch: u64 = 0
     while current(w, epoch) {
         let now = std.sys.Clock.now()
-        if now - last_heard > SILENCE_S * SECOND { return .Lost }
+        if now - last_heard > SILENCE_S * SECOND {
+            trace(w, epoch, .Note, "nothing for $SILENCE_S s: connecting again")
+            return .Lost
+        }
         if now - last_fetch > FETCH_ANYWAY_S * SECOND { due = Due { incidents: true, checks: true } }
         // At most one refresh per second, whatever the server says.
         let wait = WAIT_NS
@@ -188,6 +221,7 @@ priv fn follow(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account
         }
         last_heard = std.sys.Clock.now()
         heard(w, epoch)
+        trace_event(w, epoch, event)
         match event {
             .None => return .Lost
             .Some(http.WsEvent.Message(http.WsMessage.Text(text))) => {
@@ -218,12 +252,18 @@ priv fn live(w: std.sync.Shared<std.sync.Mutex<World>>, epoch: u64, a: Account, 
     let config = http.WsDialConfig { allow_insecure: true, allow_private_ips: true, connect_timeout_ms: 10_000 }
     let conn = try { http.WsConn.connect(websocket_url(a), [("Authorization", bearer)], .None, config)? } catch {
         http.WsConnError.Protocol(http.WsError.BadUpgrade { status, .. }) => {
+            trace(w, epoch, .Note, "not opened: HTTP $status")
             if status == 401 || status == 403 { return .Refused }
             // A server without live updates, or a proxy that does not know websockets.
             return if status == 404 || status == 400 || status == 426 { .Disabled } else { .Lost }
         }
-        _ => { std.sys.Stdio.eprintln("The websocket cannot be opened"); return .Lost }
+        _ => {
+            std.sys.Stdio.eprintln("The websocket cannot be opened")
+            trace(w, epoch, .Note, "not opened: no answer")
+            return .Lost
+        }
     }
+    trace(w, epoch, .Note, "opened ${websocket_url(a)}")
     let end = follow(w, epoch, a, mut conn, mut board)
     if end is .Stopped { conn.close(http.WsClose.normal(), 300) } else { conn.abort() }
     end

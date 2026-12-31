@@ -15,6 +15,7 @@ priv fn dispatch(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.C
         .Quit => { update(w, |mut s| { s.quit = true }); return }
         .SetFrequency(every_h) => { update(w, |mut s| { s.update_every_h = every_h; s.version += 1 }); return }
         .ShowHeard(on) => { update(w, |mut s| { s.show_heard = on; s.version += 1 }); return }
+        .ShowWire(on) => { update(w, |mut s| s.set_wire(on)); return }
         .SetLanguage(l) => { update(w, |mut s| { s.language = l; s.version += 1 }); return }
         .UpdateNow => { update(w, |mut s| { s.update_asked = true; s.version += 1 }); return }
         .SignIn { .. } => update(w, |mut s| { s.sign_in = .Starting; s.epoch += 1; s.version += 1 })
@@ -59,7 +60,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
     face.server.set(server)
     // The icon of a program that starts closed needs a moment to appear.
     let icon_by = std.sys.Clock.now() + ICON_NS
-    let choices = std.sync.Shared.with_mutex<World, (u64, bool, Option<Lang>)>(w, |mut s| (s.update_every_h, s.show_heard, s.language))
+    let choices = std.sync.Shared.with_mutex<World, (u64, bool, Option<Lang>, bool)>(w, |mut s| (s.update_every_h, s.show_heard, s.language, s.show_wire))
     let counted = ""
     let drawn: Option<u64> = .None
     let saved_epoch: u64 = 0
@@ -122,9 +123,14 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
                     write_account(dir, saved.server, saved.token)
                 }
             }
-            if (world.update_every_h, world.show_heard, world.language) != choices {
-                choices = (world.update_every_h, world.show_heard, world.language)
-                if settings_dir() is .Some(dir) { write_choices(dir, choices.0, choices.1, if choices.2 is .Some(l) { l.code() } else { "" }) }
+            if (world.update_every_h, world.show_heard, world.language, world.show_wire) != choices {
+                choices = (world.update_every_h, world.show_heard, world.language, world.show_wire)
+                if settings_dir() is .Some(dir) {
+                    write_choices(dir, Saved {
+                        server: "", token: "", update_every_h: choices.0, show_heard: choices.1
+                        language: if choices.2 is .Some(l) { l.code() } else { "" }, show_wire: choices.3
+                    })
+                }
             }
             let waiting = world.board.unacknowledged()
             if waiting != badge {
@@ -139,6 +145,7 @@ priv fn show(w: std.sync.Shared<std.sync.Mutex<World>>, commands: std.sync.Chann
             if world.access_lost || world.account.server != face.world.account.server || world.account.token != face.world.account.token {
                 face.settings = false
             }
+            face.wire_top = wire_kept(face.wire_top, world.wire_total - face.world.wire_total, world.wire.len())
             face.world = move world
             r.invalidate(ui.app.MAIN)
         }
@@ -183,7 +190,7 @@ priv fn run(saved: Saved, program: str, from: Option<Resume>) -> Option<Resume>
     needs { ui.WindowHost, ui.desktop.Host, WakeSys, TraySys, http.Client, http.HostLookup, std.tasks.Tasks, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio, tls.Tls } {
     let w = std.sync.Shared.new_mutex<World>(World {
         account: Account { server: saved.server.clone(), token: saved.token.clone(), org: "" }
-        update_every_h: saved.update_every_h, show_heard: saved.show_heard, no_updates: no_updates(program)
+        update_every_h: saved.update_every_h, show_heard: saved.show_heard, show_wire: saved.show_wire, no_updates: no_updates(program)
         language: read_lang(saved.language), system: system_lang()
     })
     if from is .Some(r) && r.server == saved.server {

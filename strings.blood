@@ -116,7 +116,8 @@ pub enum Word {
     ConnectingToServer, LastUpdate, MayHaveChanged, OpenIncidents, NotAcknowledged, AllAcknowledged, FailingChecks,
     NoIncident, SilentChecks, NothingElse, AllClear, WasClear, ChecksUp, Warnings, NValidating, Incidents,
     ChecksToSee, AndMore, Acknowledge, Acknowledged, Again, Named, InPlace, IncidentN, Open, Quit, NotSignedIn,
-    MoveProgram, Language, Automatic, ShowHeard, Off, On, WhatHeard, Updates, VersionN, LookFor, Manual,
+    MoveProgram, Language, Automatic, ShowHeard, Off, On, WhatHeard, WireMode, WhatWire,
+    WireTitle, WireNone, Updates, VersionN, LookFor, Manual,
     OnlyWhenAsked, EveryHours, StartsAlone, Looking, Latest, NoUpdateSite, NotInstalled, Installed, Available,
     Restart, Download, UpdateNow, NotInBuild, TurnedOff, NoOwnFile, SignedInTo, SignOut, SignedOut, SignInAgain,
     Approve, OpenBrowser, Cancel, Server, ApiToken, UseToken, SignInBrowser, BrowserInstead, TokenInstead,
@@ -343,6 +344,31 @@ pub fn texts(w: Word) -> [str; 8] {
             "Os segundos desde o último envio do servidor, na barra superior.",
             "Sekundy od ostatniej wiadomości serwera, na górnym pasku.",
             "De seconden sinds het laatste bericht van de server, in de bovenste balk."
+        ]
+        // The websocket debug mode
+        .WireMode => [
+            "Websocket debug mode", "Mode débogage websocket", "Websocket-Debugmodus", "Modo depuración websocket",
+            "Modalità debug websocket", "Modo de depuração websocket", "Tryb debugowania websocket",
+            "Websocket-debugmodus"
+        ]
+        .WhatWire => [
+            "Every message sent and received, below the checks and on the console.",
+            "Chaque message envoyé et reçu, sous les checks et dans la console.",
+            "Jede gesendete und empfangene Nachricht, unter den Checks und in der Konsole.",
+            "Cada mensaje enviado y recibido, debajo de los checks y en la consola.",
+            "Ogni messaggio inviato e ricevuto, sotto i check e nella console.",
+            "Cada mensagem enviada e recebida, abaixo dos checks e no console.",
+            "Każda wysłana i odebrana wiadomość, pod checkami i w konsoli.",
+            "Elk verzonden en ontvangen bericht, onder de checks en in de console."
+        ]
+        .WireTitle => [
+            "Websocket messages", "Messages websocket", "Websocket-Nachrichten", "Mensajes websocket",
+            "Messaggi websocket", "Mensagens websocket", "Wiadomości websocket", "Websocket-berichten"
+        ]
+        .WireNone => [
+            "Waiting for the next message.", "En attente du prochain message.", "Warten auf die nächste Nachricht.",
+            "Esperando el próximo mensaje.", "In attesa del prossimo messaggio.", "Aguardando a próxima mensagem.",
+            "Oczekiwanie na następną wiadomość.", "Wachten op het volgende bericht."
         ]
         // Updates
         .Updates => [
