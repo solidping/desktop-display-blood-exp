@@ -59,7 +59,7 @@ puts it in its own place. The new version starts by itself, with the window as i
 - otherwise when nobody has touched the computer for 10 minutes. macOS says it, and on Linux GNOME and KDE on X11. On
   another desktop the window offers to restart until you do, or until you close it.
 
-![The settings, with the language, the version and how often to look for a new one](docs/settings.png)
+![The settings, with the list of the languages and the one of the update periods open](docs/settings.png)
 
 Settings shows the version that runs and sets how often to look: every hour, 6, 12, 24, 48 or 96 hours, up to a quarter
 longer so that all displays do not ask at the same time, or only when you ask (Manual). "Update now" looks at once, and
