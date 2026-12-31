@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+
+### Features
+
+* speak eight languages ([#16](https://github.com/solidping/desktop-display-blood-exp/issues/16)) ([249c882](https://github.com/solidping/desktop-display-blood-exp/commit/249c882ea943377511a356b8cb07d14316279868))
+
 ## [0.4.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
