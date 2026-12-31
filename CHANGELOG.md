@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.6.0...v0.7.0) (2026-12-31)
+
+
+### Features
+
+* smaller top bar and a minimum window size ([#20](https://github.com/solidping/desktop-display-blood-exp/issues/20)) ([640a9eb](https://github.com/solidping/desktop-display-blood-exp/commit/640a9ebf5f4da0bad982fba4313fccdae3ccca33))
+
 ## [0.6.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.5.0...v0.6.0) (2026-12-31)
 
 
