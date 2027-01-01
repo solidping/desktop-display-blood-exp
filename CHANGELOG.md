@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.10.0...v0.11.0) (2027-01-01)
+
+
+### Features
+
+* redesign the window ([#31](https://github.com/solidping/desktop-display-blood-exp/issues/31)) ([16be306](https://github.com/solidping/desktop-display-blood-exp/commit/16be3066afa6a405dda64c6fedf10bbc460c83f9))
+
+
+### Bug Fixes
+
+* **deps:** update dependency blood to v0.0.30 ([#25](https://github.com/solidping/desktop-display-blood-exp/issues/25)) ([21154a8](https://github.com/solidping/desktop-display-blood-exp/commit/21154a8c47785b3e9cb082ecb0e6e86afe08b26b))
+
 ## [0.10.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.9.0...v0.10.0) (2027-01-01)
 
 
