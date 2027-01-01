@@ -6,30 +6,31 @@
   "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
   "packageRules": [
     {
-      "description": "GitHub Actions: one PR, merged with squash once CI passes. Renovate merges itself (platformAutomerge off): this repo has no required checks, so GitHub's native auto-merge would merge before CI finishes.",
-      "matchManagers": ["github-actions"],
+      "description": "Minor and patch updates: merged with squash once CI passes. Renovate merges itself (platformAutomerge off): this repo has no required checks, so GitHub's native auto-merge would merge before CI finishes.",
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "github-actions (non-major)",
       "automerge": true,
       "automergeType": "pr",
       "automergeStrategy": "squash",
       "platformAutomerge": false
     },
     {
-      "description": "BLOOD breaks its own language and libraries at each release, and CI does not open a window or a TLS connection: try it, then merge by hand. The group name makes the branch renovate/blood, which the lock job of ci.yml looks for. It is part of the programs, hence `fix`: release-please makes no release for a `chore`.",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "github-actions (non-major)"
+    },
+    {
+      "description": "The group name makes the branch renovate/blood, which the lock job of ci.yml looks for. BLOOD is part of the programs, hence `fix`: release-please makes no release for a `chore`.",
       "matchDepNames": ["blood"],
       "groupName": "blood",
       "semanticCommitType": "fix",
-      "separateMajorMinor": false,
-      "automerge": false
+      "separateMajorMinor": false
     },
     {
       "description": "BLOOD's native UI needs wgpu-native v29: move this limit when its README names another version. `fix` for the same reason as BLOOD.",
       "matchDepNames": ["wgpu-native"],
       "versioning": "loose",
       "allowedVersions": "/^v29\\./",
-      "semanticCommitType": "fix",
-      "automerge": false
+      "semanticCommitType": "fix"
     }
   ],
   "customManagers": [
