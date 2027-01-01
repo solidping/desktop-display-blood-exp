@@ -5,14 +5,14 @@
 
 ### Features
 
-* ask for the changes of the checks by their final names ([#27](https://github.com/solidping/desktop-display-blood-exp/issues/27)) ([53cc1ff](https://github.com/solidping/desktop-display-blood-exp/commit/53cc1ffcd57766eaf4114904dafc0857bf1f7849))
+* **Ready for SolidPing 0.82:** the program asks for the changes of the checks by the names that the coming server 0.82 uses. That server refuses the names that version 0.9.0 sends, so update the program before the server. Nothing changes with the servers released so far ([#27](https://github.com/solidping/desktop-display-blood-exp/issues/27)) ([53cc1ff](https://github.com/solidping/desktop-display-blood-exp/commit/53cc1ffcd57766eaf4114904dafc0857bf1f7849))
 
 ## [0.9.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.8.0...v0.9.0) (2026-12-31)
 
 
 ### Features
 
-* **Much less traffic:** the program no longer receives a message each time a check runs, only when a check is created, edited, deleted or changes status. With 60 checks that run every minute, 5 minutes without any change take 128 bytes instead of 30 KB. It also reads everything again once an hour instead of every 5 minutes. This needs a SolidPing server 0.81 or later; with an older one, nothing changes ([#24](https://github.com/solidping/desktop-display-blood-exp/issues/24)) ([4cd4966](https://github.com/solidping/desktop-display-blood-exp/commit/4cd49667fb02311c21804d2a29bd8717515942fe))
+* **Much less traffic:** the program no longer receives a message each time a check runs, only when a check is created, edited, deleted or changes status. With 60 checks that run every minute, 5 minutes without any change take 128 bytes instead of 30 KB. It also reads everything again once an hour instead of every 5 minutes. This needs version 0.10.0 of the program and a SolidPing server 0.82 or later; with an older server, nothing changes ([#24](https://github.com/solidping/desktop-display-blood-exp/issues/24)) ([4cd4966](https://github.com/solidping/desktop-display-blood-exp/commit/4cd49667fb02311c21804d2a29bd8717515942fe))
 
 ## [0.8.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.7.0...v0.8.0) (2026-12-31)
 
