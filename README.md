@@ -7,7 +7,9 @@
 The open incidents and failing checks of a [SolidPing](https://solidping.io) organization, live, in a small native
 window for macOS and Linux. No browser and no Electron: one 3 MB program.
 
-![Two open incidents](docs/incidents.png)
+![Three open incidents, one of them acknowledged](docs/incidents.png)
+
+![All systems operational](docs/clear.png)
 
 ![The smallest window: the state, the five counts and the start of the incidents](docs/smallest.png)
 

@@ -61,65 +61,6 @@ pub struct Face {
     pub out: Vec<Command> = []
 }
 
-const BG: u32 = 0x080810
-const PANEL: u32 = 0x101C29
-const LINE: u32 = 0x212839
-const INPUT: u32 = 0x29344A
-const FG: u32 = 0xEFF3F7
-const MUTED: u32 = 0x94A2B5
-const PRIMARY: u32 = 0x5AAAFF
-const PRIMARY_FILL: u32 = 0x2965E7
-const DOWN: u32 = 0xEF4D4A
-const DOWN_FILL: u32 = 0xC64142
-const DOWN_TINT: u32 = 0x311821
-const DEGRADED: u32 = 0xFF8639
-const DEGRADED_TINT: u32 = 0x392418
-const WARN: u32 = 0xF7C763
-const WARN_TINT: u32 = 0x312C10
-const LOST: u32 = 0xB58AFF
-const LOST_TINT: u32 = 0x211442
-const OK: u32 = 0x42BA52
-const OK_TINT: u32 = 0x102418
-
-priv fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
-
-/// A colour, its dark background, and the symbol that goes with it: colour never speaks alone.
-struct Tone { ink: u32, tint: u32, icon: str }
-
-priv fn status_tone(s: Status) -> Tone {
-    match s {
-        .Down => Tone { ink: DOWN, tint: DOWN_TINT, icon: "xmark" }
-        .Degraded => Tone { ink: DEGRADED, tint: DEGRADED_TINT, icon: "exclamationmark.triangle" }
-        .Warning => Tone { ink: WARN, tint: WARN_TINT, icon: "exclamationmark.triangle" }
-        .Validating => Tone { ink: PRIMARY, tint: PANEL, icon: "arrow.clockwise" }
-        .NoData => Tone { ink: LOST, tint: LOST_TINT, icon: "minus.circle" }
-        .Up => Tone { ink: OK, tint: OK_TINT, icon: "checkmark" }
-    }
-}
-
-priv fn kind_tone(k: Kind) -> Tone {
-    match k {
-        .Critical | .Down => status_tone(.Down)
-        .Major | .Degraded => status_tone(.Degraded)
-        .Minor | .SloBurn => status_tone(.Warning)
-    }
-}
-
-priv fn put(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32) {
-    let s = v.style(ui.Style { color: .Some(rgb(color)), font: ui.Font.sized(size, face) })
-    v.text(key, text, s)
-}
-
-/// One line that takes the width left and stops at the edge.
-priv fn put_line(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32) {
-    let s = v.style(ui.Style { color: .Some(rgb(color)), font: ui.Font.sized(size, face) })
-    v.text_box(key, text, .Fill, .Fixed { pt: std.f32.round(size * 1.4) }, s)
-}
-
-priv fn symbol(mut v: ui.View<Msg>, key: str, name: str, size: f32, color: u32) {
-    v.system_symbol(key, name, size + 4.0, size, 2, .Color { color: rgb(color) })
-}
-
 priv fn age(f: Face, since: i64) -> str { if since == 0 { "" } else { duration_text(f.world.lang(), f.now - since) } }
 
 priv fn join(parts: [str]) -> str {
@@ -132,33 +73,9 @@ priv fn join(parts: [str]) -> str {
     out
 }
 
-@derive(Copy, Eq)
-enum Look { Primary, Secondary, Ghost }
-
-/// A button in the colours of SolidPing. The kit's own accent is red, which means "down" here.
-priv fn button(mut v: ui.View<Msg>, key: str, label: str, look: Look, large: bool, disabled: bool, move msg: Msg) {
-    button_of(mut v, key, label, look, if large { 42.0 } else { 30.0 }, disabled, move msg)
-}
-
-/// A button of this height: 42 on a line of its own, 30 in one, 24 in the top bar.
-priv fn button_of(mut v: ui.View<Msg>, key: str, label: str, look: Look, height: f32, disabled: bool, move msg: Msg) {
-    let large = height > 30.0
-    let (bg, hover) = match look {
-        .Primary => (rgb(PRIMARY_FILL), rgb(PRIMARY))
-        .Secondary => (rgb(INPUT), rgb(PRIMARY_FILL))
-        .Ghost => (ui.Color.clear(), rgb(INPUT))
-    }
-    let id = v.scope_id().child(key)
-    let s = v.style(ui.Style {
-        font: ui.Font.aligned(if large { 15.0 } else { 13.0 }, ui.FACE_MEDIUM, .Center), bg: .Some(bg)
-        hover_bg: if disabled { .None } else { .Some(hover) }, color: .Some(rgb(if disabled { MUTED } else { FG }))
-        radius: if height < 30.0 { 6.0 } else { 8.0 }, focus_for: id
-        pad: if large { ui.Insets.xy(16.0, 11.0) } else { ui.Insets.xy(12.0, (height - 18.0) / 2.0) }
-    })
-    let w: ui.Sizing = if large { .Fill } else { .Hug }
-    let h: ui.Sizing = .Fixed { pt: height }
-    if disabled { v.text_box(key, label, w, h, s) } else { v.button_box(key, label, w, h, s, move msg) }
-}
+/// The widest a screen gets: past it, the eye loses the line between a name and its end.
+const PAGE: f32 = 880.0
+const FORM: f32 = 520.0
 
 pub fn draw(f: Face, mut v: ui.View<Msg>) {
     let root = v.style(ui.Style { bg: .Some(rgb(BG)) })
@@ -196,32 +113,34 @@ priv fn top_bar(f: Face, mut v: ui.View<Msg>) {
         .Lost => l.say(.NotReached)
     }
     // macOS draws the buttons of the window over its content: a bar of 30 has its text on their line.
-    let left: f32 = if std.os.target() is .MacOs { 84.0 } else { 20.0 }
-    let bar = v.style(ui.Style { pad: ui.Insets { left, ..ui.Insets.xy(20.0, 3.0) } })
+    let left: f32 = if std.os.target() is .MacOs { 84.0 } else { 14.0 }
+    let bar = v.style(ui.Style { bg: .Some(rgb(CARD)), pad: ui.Insets { left, ..ui.Insets.xy(8.0, 3.0) } })
+    let pill = v.style(ui.Style { bg: .Some(rgb(BG).mix_srgb(rgb(color), 0.16)), corners: .Capsule, pad: ui.Insets.xy(9.0, 1.0) })
     let dot = v.style(ui.Style { bg: .Some(rgb(color)), corners: .Circle })
-    v.row("top", ui.Box { gap: 8.0, align: .Center, style: bar }) { mut v =>
-        v.rect("dot", ui.Box { style: dot, ..ui.Box.fixed(9.0, 9.0) })
-        put(mut v, "fresh", word, 13.0, ui.FACE_SEMIBOLD, color)
-        put_line(mut v, "org", w.org_name, 13.0, ui.FACE_MEDIUM, FG)
+    v.row("top", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
+        v.row("pill", ui.Box { w: .Hug, gap: 6.0, align: .Center, style: pill }) { mut v =>
+            v.rect("dot", ui.Box { style: dot, ..ui.Box.fixed(7.0, 7.0) })
+            put(mut v, "fresh", word, 12.0, ui.FACE_SEMIBOLD, color)
+        }
+        put_line(mut v, "org", w.org_name, 13.0, ui.FACE_SEMIBOLD, FG)
         let heard = heard_text(w, f.now)
         if !heard.is_empty() {
             // As wide for one digit as for two: nothing beside it moves.
-            let s = v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Right) })
+            let s = v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Right) })
             v.text_box("heard", heard, .Fixed { pt: 40.0 }, .Hug, s)
             v.describe_label(l.with(.LastData, heard))
         }
-        button_of(mut v, "dashboard", l.say(.Dashboard), .Ghost, 24.0, false, .OpenDashboard)
-        // The way back is where the way in was, and as wide: nothing moves in the bar.
-        let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
-        let wide = std.num.max(v.measure_text(l.say(.Settings), font), v.measure_text(l.say(.Back), font))
-        v.col("way", ui.Box { w: .Hug, min_w: std.f32.ceil(wide) + 25.0, align: .Center }) { mut v =>
-            if f.settings { button_of(mut v, "back", l.say(.Back), .Secondary, 24.0, false, .CloseSettings) } else {
-                button_of(mut v, "settings", l.say(.Settings), .Ghost, 24.0, false, .OpenSettings)
+        v.row("ways", ui.Box { w: .Hug, gap: 2.0, align: .Center }) { mut v =>
+            quiet(mut v, "dashboard", .Leave, l.say(.Dashboard), 0.0, .OpenDashboard)
+            // The way back is where the way in was, and as wide: nothing moves in the bar.
+            let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
+            let wide = std.f32.ceil(std.num.max(v.measure_text(l.say(.Settings), font), v.measure_text(l.say(.Back), font)))
+            if f.settings { quiet(mut v, "way", .Left, l.say(.Back), wide, .CloseSettings) } else {
+                quiet(mut v, "way", .Sliders, l.say(.Settings), wide, .OpenSettings)
             }
         }
     }
-    let line = v.style(ui.Style { bg: .Some(rgb(LINE)) })
-    v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: line })
+    hairline(mut v, "line")
 }
 
 /// A new version, in one quiet line: it is never as important as an incident.
@@ -232,59 +151,63 @@ priv fn update_bar(f: Face, mut v: ui.View<Msg>) {
         .Installed(version) => (l.with(.Installed, version), l.say(.Restart), Msg.Restart)
         .Available(version) => (l.with(.Available, version), l.say(.Download), Msg.OpenReleases)
     }
-    let bar = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 8.0) })
-    v.row("update", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
-        symbol(mut v, "i", "arrow.clockwise", 14.0, PRIMARY)
-        put_line(mut v, "text", text, 13.0, ui.FACE_MEDIUM, FG)
-        button(mut v, "do", label, .Secondary, false, false, move msg)
-    }
+    notice(mut v, "update", .Refresh, PRIMARY, text, .Some((label, msg)))
 }
 
 priv fn muted_bar(f: Face, mut v: ui.View<Msg>) {
-    if !f.muted { return }
-    let bar = v.style(ui.Style { bg: .Some(rgb(PANEL)), pad: ui.Insets.xy(20.0, 8.0) })
-    v.row("muted", ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
-        symbol(mut v, "i", "exclamationmark.triangle", 14.0, WARN)
-        put_line(mut v, "text", f.world.lang().say(.MoveProgram), 13.0, ui.FACE_MEDIUM, FG)
+    if f.muted { notice(mut v, "muted", .Alert, WARN, f.world.lang().say(.MoveProgram), .None) }
+}
+
+priv fn notice(mut v: ui.View<Msg>, key: str, name: Icon, color: u32, text: str, move act: Option<(str, Msg)>) {
+    let bar = v.style(ui.Style { bg: .Some(rgb(CARD)), pad: ui.Insets.xy(20.0, 6.0) })
+    v.row(key, ui.Box { gap: 10.0, align: .Center, style: bar }) { mut v =>
+        icon(mut v, "i", name, 15.0, rgb(color))
+        put_line(mut v, "text", text, 13.0, ui.FACE_MEDIUM, FG)
+        if act is .Some((label, msg)) { button_of(mut v, "do", label, .Secondary, 26.0, false, msg.clone()) }
     }
+    v.col("$key-line", ui.Box {}) { mut v => hairline(mut v, "l") }
 }
 
 priv fn board(f: Face, mut v: ui.View<Msg>) {
     let l = f.world.lang()
     let w = f.world
-    let pad = v.style(ui.Style { pad: ui.Insets.all(20.0) })
+    let around = v.style(ui.Style { pad: ui.Insets.xy(20.0, 16.0) })
     v.scroll("scroll", ui.Box { h: .Fill }) { mut v =>
-        v.col("page", ui.Box { gap: 16.0, style: pad }) { mut v =>
-            let fresh = freshness(w.link, w.loaded, w.heard, f.now)
-            if !w.loaded {
-                let body = if w.problem is .Some(p) { p.say(l) } else { l.say(.ReadingBoard) }
-                banner(mut v, "wait", l.say(.ConnectingToServer), body, Tone { ink: PRIMARY, tint: PANEL, icon: "arrow.clockwise" })
+        v.col("around", ui.Box { align: .Center, style: around }) { mut v =>
+            v.col("page", ui.Box { gap: 12.0, max_w: PAGE }) { mut v =>
+                let fresh = freshness(w.link, w.loaded, w.heard, f.now)
+                if !w.loaded {
+                    let body = if w.problem is .Some(p) { p.say(l) } else { l.say(.ReadingBoard) }
+                    banner(mut v, "wait", l.say(.ConnectingToServer), body, Tone { ink: PRIMARY, tint: CARD, icon: .Refresh })
+                    wire(f, mut v)
+                    return
+                }
+                if fresh == Freshness.Stale || fresh == Freshness.Lost {
+                    let tone = if fresh == Freshness.Lost { status_tone(.NoData) } else { status_tone(.Warning) }
+                    banner(mut v, "old", l.with(.LastUpdate, duration_text(l, f.now - w.heard)),
+                        if w.problem is .Some(p) { p.say(l) } else { l.say(.MayHaveChanged) }, tone)
+                }
+                hero(f, fresh, mut v)
+                counts(f, mut v)
+                incidents(f, mut v)
+                checks(f, mut v)
                 wire(f, mut v)
-                return
+                v.spacer("gap", .Fill, .Fixed { pt: 2.0 })
+                put(mut v, "version", l.with(.VersionN, VERSION), 11.0, ui.FACE_REGULAR, MUTED)
             }
-            if fresh == Freshness.Stale || fresh == Freshness.Lost {
-                let tone = if fresh == Freshness.Lost { status_tone(.NoData) } else { status_tone(.Warning) }
-                banner(mut v, "old", l.with(.LastUpdate, duration_text(l, f.now - w.heard)),
-                    if w.problem is .Some(p) { p.say(l) } else { l.say(.MayHaveChanged) }, tone)
-            }
-            hero(f, fresh, mut v)
-            tiles(f, mut v)
-            incidents(f, mut v)
-            checks(f, mut v)
-            wire(f, mut v)
-            put(mut v, "version", l.with(.VersionN, VERSION), 12.0, ui.FACE_REGULAR, MUTED)
         }
     }
 }
 
 priv fn banner(mut v: ui.View<Msg>, key: str, title: str, body: str, t: Tone) {
     let s = v.style(ui.Style {
-        bg: .Some(rgb(t.tint)), border: .Some(rgb(t.ink)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(16.0, 14.0)
+        bg: .Some(rgb(t.tint)), border: .Some(rgb(t.tint).mix_srgb(rgb(t.ink), 0.35)), border_w: 1.0, radius: 12.0
+        pad: ui.Insets.xy(16.0, 12.0)
     })
     v.row(key, ui.Box { gap: 14.0, align: .Center, style: s }) { mut v =>
-        symbol(mut v, "i", t.icon, 20.0, t.ink)
-        v.col("t", ui.Box { gap: 4.0 }) { mut v =>
-            put(mut v, "a", title, 16.0, ui.FACE_SEMIBOLD, FG)
+        icon(mut v, "i", t.icon, 20.0, rgb(t.ink))
+        v.col("t", ui.Box { gap: 2.0 }) { mut v =>
+            put(mut v, "a", title, 15.0, ui.FACE_SEMIBOLD, FG)
             put(mut v, "b", body, 13.0, ui.FACE_REGULAR, MUTED)
         }
     }
@@ -320,72 +243,112 @@ priv fn hero(f: Face, fresh: Freshness, mut v: ui.View<Msg>) {
         // Green only while the server is heard.
         if fresh != Freshness.Live && fresh != Freshness.Polling && fresh != Freshness.Reconnecting {
             title = l.say(.WasClear)
-            tone = Tone { ink: MUTED, tint: PANEL, icon: "arrow.clockwise" }
+            tone = Tone { ink: MUTED, tint: CARD, icon: .Refresh }
         }
     }
-    let fill = if solid { if tone.ink == DOWN { DOWN_FILL } else { tone.ink } } else { tone.tint }
-    // Dark text on the light colours, for contrast.
-    let ink = if solid { if tone.ink == DOWN { 0xFFFFFF } else { BG } } else { FG }
+    // White text on the red, dark text on the lighter colours, for contrast.
+    let red = tone.ink == DOWN
+    let (from, to) = if !solid { (rgb(tone.tint), rgb(CARD)) } else if red { (rgb(0xC93B40), rgb(0x9A2836)) } else {
+        (rgb(tone.ink), rgb(tone.ink).mix_srgb(rgb(BG), 0.12))
+    }
+    let ink = if !solid { rgb(FG) } else if red { rgb(WHITE) } else { rgb(BG) }
+    let soft = if !solid { rgb(MUTED) } else { ink }
+    let back = if solid { to.mix_srgb(ink, 0.16) } else { rgb(tone.tint).mix_srgb(rgb(tone.ink), 0.2) }
     let s = v.style(ui.Style {
-        bg: .Some(rgb(fill)), border: .Some(rgb(tone.ink)), border_w: 1.5, radius: 16.0, pad: ui.Insets.xy(24.0, 22.0)
+        gradient: .Some(ui.Gradient { from, to }), border: .Some(from.mix_srgb(rgb(tone.ink), if solid { 0.5 } else { 0.3 }))
+        border_w: 1.0, radius: 14.0, pad: ui.Insets.xy(20.0, 16.0)
     })
-    v.row("hero", ui.Box { gap: 20.0, align: .Center, style: s }) { mut v =>
-        symbol(mut v, "i", tone.icon, 34.0, if solid { ink } else { tone.ink })
-        v.col("t", ui.Box { gap: 6.0 }) { mut v =>
-            put(mut v, "title", title, 28.0, ui.FACE_BOLD, ink)
+    v.row("hero", ui.Box { gap: 16.0, align: .Center, style: s }) { mut v =>
+        badge(mut v, "i", tone.icon, 48.0, if solid { ink } else { rgb(tone.ink) }, back)
+        v.col("t", ui.Box { gap: 2.0 }) { mut v =>
+            v.text("title", title, v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(26.0, ui.FACE_BOLD) }))
             v.describe_heading()
-            put(mut v, "body", body, 15.0, ui.FACE_MEDIUM, if solid { ink } else { MUTED })
+            v.text("body", body, v.style(ui.Style { color: .Some(soft), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) }))
         }
     }
 }
 
-priv fn tiles(f: Face, mut v: ui.View<Msg>) {
+/// The five counts under one bar of the same colours, as long as their shares.
+priv fn counts(f: Face, mut v: ui.View<Msg>) {
     let l = f.world.lang()
     let b = f.world.board
-    v.row("tiles", ui.Box { gap: 8.0 }) { mut v =>
-        tile(mut v, "up", b.up, l.say(.Up), .Up)
-        tile(mut v, "down", b.down, l.say(.Down), .Down)
-        tile(mut v, "degraded", b.degraded, l.say(.Degraded), .Degraded)
-        tile(mut v, "warning", b.warning, l.say(.Warning), .Warning)
-        tile(mut v, "silent", b.no_data, l.say(.NoData), .NoData)
+    let all: [(str, u64, str, Status); 5] = [
+        ("up", b.up, l.say(.Up), .Up), ("down", b.down, l.say(.Down), .Down), ("degraded", b.degraded, l.say(.Degraded), .Degraded)
+        ("warning", b.warning, l.say(.Warning), .Warning), ("silent", b.no_data, l.say(.NoData), .NoData)
+    ]
+    let total = b.up + b.down + b.degraded + b.warning + b.no_data
+    card(mut v, "counts", 12.0, ui.Insets { bottom: 10.0, ..ui.Insets.all(14.0) }) { mut v =>
+        let shares: [(u64, u32); 5] = [(b.up, OK), (b.down, DOWN), (b.degraded, DEGRADED), (b.warning, WARN), (b.no_data, LOST)]
+        // One check among thousands still shows. The last share takes what the others left.
+        let wide = std.f32.min(v.width() - 40.0, PAGE) - 30.0
+        let parts: f32 = 0.0
+        let last: u64 = 0
+        for n in 0..shares.len() { if shares[n].0 > 0 { parts += 1.0; last = n } }
+        let rest = std.f32.max(wide - parts * 9.0, 0.0)
+        v.row("shares", ui.Box { h: .Fixed { pt: 6.0 }, gap: 3.0 }) { mut v =>
+            v.decorative()
+            for n in 0..shares.len() {
+                let (count, color) = shares[n]
+                if count == 0 && !(total == 0 && n == 0) { continue }
+                let s = v.style(ui.Style { bg: .Some(rgb(if total == 0 { LINE } else { color })), radius: 3.0 })
+                let long = 6.0 + rest * count.to_f32() / std.num.max(total, 1).to_f32()
+                v.rect("$n", ui.Box { w: if n == last { .Fill } else { .Fixed { pt: std.f32.round(long) } }, h: .Fixed { pt: 6.0 }, style: s })
+            }
+        }
+        v.row("five", ui.Box { gap: 6.0 }) { mut v =>
+            for (key, n, word, status) in all {
+                let t = status_tone(status)
+                // The longest words of every language fit in the smallest window.
+                v.col(key, ui.Box { gap: 1.0 }) { mut v =>
+                    v.row("top", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                        icon(mut v, "i", t.icon, 14.0, rgb(if n == 0 { 0x55617A } else { t.ink }))
+                        put(mut v, "n", "$n", 22.0, ui.FACE_SEMIBOLD, if n == 0 { MUTED } else { FG })
+                    }
+                    put_line(mut v, "w", word, 11.0, ui.FACE_MEDIUM, MUTED)
+                }
+            }
+        }
     }
 }
 
-priv fn tile(mut v: ui.View<Msg>, key: str, n: u64, word: str, status: Status) {
-    let t = status_tone(status)
-    // The longest words of every language fit in the smallest window.
-    let s = v.style(ui.Style { bg: .Some(rgb(PANEL)), radius: 12.0, pad: ui.Insets { right: 4.0, ..ui.Insets.xy(10.0, 12.0) } })
-    v.col(key, ui.Box { gap: 4.0, style: s }) { mut v =>
-        put(mut v, "n", "$n", 24.0, ui.FACE_SEMIBOLD, if n == 0 { MUTED } else { t.ink })
-        put_line(mut v, "w", word, 11.0, ui.FACE_MEDIUM, MUTED)
+/// The title of a list, and how many lines it has when that is not 0.
+priv fn section(mut v: ui.View<Msg>, key: str, title: str, n: u64) {
+    let head = v.style(ui.Style { pad: ui.Insets { top: 6.0, left: 2.0, right: 2.0, bottom: 0.0 } })
+    let pill = v.style(ui.Style { bg: .Some(rgb(RAISED)), corners: .Capsule, pad: ui.Insets.xy(8.0, 1.0) })
+    v.row(key, ui.Box { gap: 8.0, align: .Center, style: head }) { mut v =>
+        put(mut v, "t", title, 13.0, ui.FACE_SEMIBOLD, FG)
+        v.describe_heading()
+        if n == 0 { return }
+        v.row("n", ui.Box { w: .Hug, style: pill }) { mut v => put(mut v, "t", "$n", 11.0, ui.FACE_SEMIBOLD, MUTED) }
     }
-}
-
-priv fn section(mut v: ui.View<Msg>, key: str, title: str) {
-    put(mut v, key, title, 14.0, ui.FACE_SEMIBOLD, MUTED)
-    v.describe_heading()
 }
 
 priv fn incidents(f: Face, mut v: ui.View<Msg>) {
     let l = f.world.lang()
     let b = f.world.board
     if b.incidents.is_empty() { return }
-    section(mut v, "incidents-title", l.say(.Incidents))
-    v.col("incidents", ui.Box { gap: 8.0 }) { mut v =>
+    section(mut v, "incidents-title", l.say(.Incidents), b.incidents_total)
+    // The last line has the corners of the card, unless another one follows.
+    let lines = b.incidents.len() + if b.incidents_total > b.incidents.len() { 1 } else { 0 }
+    card(mut v, "incidents", 0.0, ui.Insets.all(1.0)) { mut v =>
         for n in 0..b.incidents.len() {
             let i = b.incidents[n]
-            let t = kind_tone(i.kind)
             let acked = i.acknowledged != 0
-            let below = join([l.say(i.kind.word()), age(f, i.started), i.place.clone(), i.reason.clone()])
-            row(mut v, n, t, i.name, below, !acked, .OpenIncident(i.uid.clone())) { mut v =>
+            let below = join([i.place.clone(), i.reason.clone()])
+            row(mut v, n, lines, kind_tone(i.kind), i.name, l.say(i.kind.word()), below, age(f, i.started), !acked,
+                .OpenIncident(i.uid.clone())) { mut v =>
                 let busy = f.world.busy.contains(i.uid)
                 let label = l.say(if acked { .Acknowledged } else { .Acknowledge })
-                button(mut v, "ack", label, if acked { .Ghost } else { .Secondary }, false, busy,
-                    .Acknowledge { uid: i.uid.clone(), on: !acked })
+                // Both words take the same place: the durations stay in one column.
+                let font = ui.Font.sized(13.0, ui.FACE_MEDIUM)
+                let wide = std.num.max(v.measure_text(l.say(.Acknowledged), font), v.measure_text(l.say(.Acknowledge), font))
+                v.row("way", ui.Box { w: .Hug, min_w: std.f32.ceil(wide) + 26.0, justify: .End }) { mut v =>
+                    button(mut v, "ack", label, if acked { .Ghost } else { .Secondary }, false, busy,
+                        .Acknowledge { uid: i.uid.clone(), on: !acked })
+                }
             }
         }
-        let more = b.incidents_total - b.incidents.len()
-        if more > 0 { put(mut v, "more", l.with(.AndMore, "$more"), 13.0, ui.FACE_REGULAR, MUTED) }
+        more(mut v, l, b.incidents_total - b.incidents.len())
     }
 }
 
@@ -393,35 +356,59 @@ priv fn checks(f: Face, mut v: ui.View<Msg>) {
     let l = f.world.lang()
     let b = f.world.board
     if b.checks.is_empty() { return }
-    section(mut v, "checks-title", l.say(.ChecksToSee))
-    v.col("checks", ui.Box { gap: 8.0 }) { mut v =>
-        for n in 0..b.checks.len() {
+    let shown = b.checks.len()
+    let all = std.num.max(b.failing() + b.no_data + b.validating + b.warning, shown)
+    section(mut v, "checks-title", l.say(.ChecksToSee), all)
+    let lines = shown + if all > shown { 1 } else { 0 }
+    card(mut v, "checks", 0.0, ui.Insets.all(1.0)) { mut v =>
+        for n in 0..shown {
             let c = b.checks[n]
-            let below = join([l.say(c.status.word()), age(f, c.since), c.place.clone(), c.message.clone()])
-            row(mut v, n, status_tone(c.status), c.name, below, false, .OpenCheck(c.uid.clone())) { mut v =>
-                put(mut v, "type", c.kind, 12.0, ui.FACE_MEDIUM, MUTED)
+            let below = join([c.place.clone(), c.message.clone()])
+            row(mut v, n, lines, status_tone(c.status), c.name, l.say(c.status.word()), below, age(f, c.since), false,
+                .OpenCheck(c.uid.clone())) { mut v =>
+                let chip = v.style(ui.Style { bg: .Some(rgb(RAISED)), radius: 5.0, pad: ui.Insets.xy(7.0, 2.0) })
+                v.row("kind", ui.Box { w: .Hug, min_w: 70.0, justify: .End }) { mut v =>
+                    v.row("chip", ui.Box { w: .Hug, style: chip }) { mut v => put(mut v, "t", c.kind, 11.0, ui.FACE_MEDIUM, MUTED) }
+                }
             }
         }
-        let shown = b.checks.len()
-        let all = b.failing() + b.no_data + b.validating + b.warning
-        if all > shown { put(mut v, "more", l.with(.AndMore, "${all - shown}"), 13.0, ui.FACE_REGULAR, MUTED) }
+        more(mut v, l, all - shown)
     }
 }
 
-priv fn row(mut v: ui.View<Msg>, n: u64, t: Tone, name: str, below: str, strong: bool, move msg: Msg,
+/// How many the list leaves out.
+priv fn more(mut v: ui.View<Msg>, l: Lang, n: u64) {
+    if n == 0 { return }
+    hairline(mut v, "more-line")
+    let s = v.style(ui.Style { pad: ui.Insets.xy(14.0, 9.0) })
+    v.col("more", ui.Box { style: s }) { mut v => put(mut v, "t", l.with(.AndMore, "$n"), 12.0, ui.FACE_REGULAR, MUTED) }
+}
+
+/// A line of a list. A strong one waits for somebody.
+priv fn row(mut v: ui.View<Msg>, n: u64, end_at: u64, t: Tone, name: str, word: str, below: str, since: str, strong: bool, move msg: Msg,
     end: |mut ui.View<Msg>| -> ()) {
+    let (over, under): (f32, f32) = (if n == 0 { 11.0 } else { 0.0 }, if n + 1 == end_at { 11.0 } else { 0.0 })
+    if n > 0 { v.col("line-$n", ui.Box {}) { mut v => hairline(mut v, "l") } }
     let s = v.style(ui.Style {
-        bg: .Some(rgb(if strong { t.tint } else { PANEL })), hover_bg: .Some(rgb(INPUT)), radius: 12.0
-        border_w: 1.0, border: .Some(rgb(if strong { t.ink } else { PANEL })), pad: ui.Insets.xy(14.0, 11.0)
+        bg: .Some(if strong { rgb(CARD).mix_srgb(rgb(t.ink), 0.07) } else { rgb(CARD) }), radii: .Some(ui.CornerRadii.new(over, over, under, under))
+        hover_bg: .Some(rgb(RAISED)), pad: ui.Insets.xy(13.0, 9.0)
     })
-    v.row_at("r", n, ui.Box { gap: 14.0, align: .Center, style: s }) { mut v =>
+    v.row_at("r", n, ui.Box { gap: 12.0, align: .Center, style: s }) { mut v =>
         v.on_click(move msg)
-        v.describe_label("$name. $below")
-        symbol(mut v, "i", t.icon, 16.0, t.ink)
-        v.col("t", ui.Box { gap: 2.0 }) { mut v =>
-            put_line(mut v, "name", name, 15.0, ui.FACE_SEMIBOLD, FG)
-            put_line(mut v, "below", below, 13.0, ui.FACE_REGULAR, MUTED)
+        v.describe_label("$name. ${join([word.clone(), since.clone(), below.clone()])}")
+        // Dark on its colour while nobody took it, the colour alone after.
+        let (ink, back) = if strong { (rgb(if t.ink == DOWN { WHITE } else { BG }), rgb(if t.ink == DOWN { 0xC93B40 } else { t.ink })) } else {
+            (rgb(t.ink), rgb(t.tint))
         }
+        badge(mut v, "i", t.icon, 26.0, ink, back)
+        v.col("t", ui.Box { gap: 1.0 }) { mut v =>
+            put_line(mut v, "name", name, 14.0, ui.FACE_SEMIBOLD, FG)
+            v.row("below", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                put(mut v, "word", word, 12.0, ui.FACE_MEDIUM, t.ink)
+                put_line(mut v, "rest", below, 12.0, ui.FACE_REGULAR, MUTED)
+            }
+        }
+        if !since.is_empty() { put(mut v, "since", since, 12.0, ui.FACE_MEDIUM, MUTED) }
         end(mut v)
     }
 }
@@ -432,8 +419,8 @@ priv fn wire(f: Face, mut v: ui.View<Msg>) {
     if !w.show_wire { return }
     let l = w.lang()
     let count = w.wire.len()
-    section(mut v, "wire-title", l.say(.WireTitle))
-    let panel = v.style(ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(12.0, 10.0) })
+    section(mut v, "wire-title", l.say(.WireTitle), 0)
+    let panel = v.style(ui.Style { bg: .Some(rgb(WELL)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 12.0, pad: ui.Insets.xy(14.0, 10.0) })
     if count == 0 {
         v.col("wire", ui.Box { style: panel }) { mut v => put(mut v, "none", l.say(.WireNone), 13.0, ui.FACE_REGULAR, MUTED) }
         return
@@ -471,16 +458,16 @@ priv fn wire(f: Face, mut v: ui.View<Msg>) {
 }
 
 priv fn wire_row(mut v: ui.View<Msg>, n: u64, line: WireLine) {
-    let (icon, color) = match line.way {
-        .Sent => ("arrow.up", PRIMARY)
-        .Received => ("arrow.down", OK)
-        .Note => ("", MUTED)
+    let (way, color) = match line.way {
+        .Sent => (Option.Some(Icon.Up), PRIMARY)
+        .Received => (Option.Some(Icon.Down), OK)
+        .Note => (Option<Icon>.None, MUTED)
     }
     v.row("$n", ui.Box { h: .Fixed { pt: WIRE_ROW }, gap: 6.0, align: .Center }) { mut v =>
         let s = v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.sized(11.0, ui.FACE_MONO) })
         v.text_box("at", line.at, .Fixed { pt: 56.0 }, .Fixed { pt: 15.0 }, s)
         v.col("way", ui.Box { w: .Fixed { pt: 14.0 } }) { mut v =>
-            if !line.at.is_empty() && !icon.is_empty() { symbol(mut v, "i", icon, 10.0, color) }
+            if !line.at.is_empty() && way is .Some(name) { icon(mut v, "i", name, 11.0, rgb(color)) }
         }
         put_line(mut v, "text", line.text, 11.0, ui.FACE_MONO, if line.way == .Note { MUTED } else { FG })
     }
@@ -488,30 +475,49 @@ priv fn wire_row(mut v: ui.View<Msg>, n: u64, line: WireLine) {
 
 /// Under the top bar, which has the way back.
 priv fn settings(f: Face, mut v: ui.View<Msg>) {
-    let page = v.style(ui.Style { pad: ui.Insets.xy(32.0, 24.0) })
+    let l = f.world.lang()
+    let around = v.style(ui.Style { pad: ui.Insets.xy(24.0, 20.0) })
     // Not the key of the board: each one keeps its own place.
     v.scroll("settings-scroll", ui.Box { h: .Fill }) { mut v =>
-        v.col("page", ui.Box { gap: 28.0, align: .Center, style: page }) { mut v =>
+        v.col("around", ui.Box { align: .Center, style: around }) { mut v =>
             // A click beside the open list closes it.
             if f.open.is_some() { v.on_click(.CloseList) }
-            account(f, mut v)
-            language(f, mut v)
-            contact(f, mut v)
-            updates(f, mut v)
-            debug(f, mut v)
+            v.col("page", ui.Box { gap: 14.0, max_w: FORM }) { mut v =>
+                put(mut v, "title", l.say(.Settings), 22.0, ui.FACE_BOLD, FG)
+                v.describe_heading()
+                group(mut v, "general") { mut v =>
+                    language(f, mut v)
+                    hairline(mut v, "l1")
+                    on_off(f, mut v, "contact", .ShowHeard, .WhatHeard, f.world.show_heard, .ShowHeard(!f.world.show_heard))
+                    hairline(mut v, "l2")
+                    on_off(f, mut v, "debug", .WireMode, .WhatWire, f.world.show_wire, .ShowWire(!f.world.show_wire))
+                }
+                group(mut v, "account") { mut v => account(f, mut v) }
+                group(mut v, "updates") { mut v => updates(f, mut v) }
+            }
         }
     }
 }
 
+priv fn group(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    card(mut v, key, 14.0, ui.Insets.all(16.0)) { mut v => body(mut v) }
+}
+
 priv fn sign_in(f: Face, mut v: ui.View<Msg>) {
-    let page = v.style(ui.Style { pad: ui.Insets.all(32.0) })
+    let l = f.world.lang()
+    let page = v.style(ui.Style { pad: ui.Insets.all(28.0) })
     // A small window scrolls it.
     v.scroll("sign-scroll", ui.Box { h: .Fill }) { mut v =>
-        v.col("sign", ui.Box { h: .Fill, gap: 16.0, align: .Center, justify: .Center, style: page }) { mut v =>
-            account(f, mut v)
-            v.col("version", ui.Box { max_w: 420.0 }) { mut v =>
-                put(mut v, "v", f.world.lang().with(.VersionN, VERSION), 12.0, ui.FACE_REGULAR, MUTED)
+        v.col("sign", ui.Box { h: .Hug, min_h: v.vp().h, gap: 16.0, align: .Center, justify: .Center, style: page }) { mut v =>
+            if v.vp().h >= 440.0 { logo(mut v, "logo", 60.0) }
+            let big = v.style(ui.Style { color: .Some(rgb(FG)), font: ui.Font.aligned(24.0, ui.FACE_BOLD, .Center) })
+            v.text("title", "SolidPing Display", big)
+            v.describe_heading()
+            v.col("form", ui.Box { max_w: 420.0 }) { mut v =>
+                card(mut v, "card", 14.0, ui.Insets.all(20.0)) { mut v => account(f, mut v) }
             }
+            let small = v.style(ui.Style { color: .Some(rgb(MUTED)), font: ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center) })
+            v.text("version", l.with(.VersionN, VERSION), small)
         }
     }
 }
@@ -525,9 +531,7 @@ priv fn language(f: Face, mut v: ui.View<Msg>) {
         names.push(LANGS[n].name())
         if f.world.language == .Some(LANGS[n]) { chosen = n + 1 }
     }
-    v.col("language", ui.Box { max_w: 420.0 }) { mut v =>
-        choice(f, mut v, .Language, l.say(.Language), names, chosen) { n => line(.Language, n) }
-    }
+    choice(f, mut v, .Language, l.say(.Language), names, chosen)
 }
 
 /// What line `n` of a list chooses.
@@ -538,24 +542,39 @@ pub fn line(list: Dropdown, n: u64) -> Msg {
     }
 }
 
-/// A line with its drop-down list. The kit draws the list and `on_message` closes it. The fixed
-/// height lets the open list float over the rest. The one at the bottom of the page opens upwards:
-/// below, the window would cut it.
-priv fn choice(f: Face, mut v: ui.View<Msg>, list: Dropdown, label: str, options: [str], chosen: u64, pick: |u64| -> Msg) {
+/// A line with its drop-down list, which `on_message` closes. The fixed height lets the open list
+/// float over the rest. The one at the bottom of the page opens upwards: below, the window would cut it.
+priv fn choice(f: Face, mut v: ui.View<Msg>, list: Dropdown, label: str, options: [str], chosen: u64) {
     let open = f.open == .Some(list)
-    v.row("choice", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+    v.row("$list", ui.Box { gap: 12.0, align: .Center }) { mut v =>
         // A long label takes two lines.
         v.col("name", ui.Box {}) { mut v => put(mut v, "label", label, 13.0, ui.FACE_MEDIUM, FG) }
         v.col("list", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 34.0 } }) { mut v =>
-            let up = list == .Frequency
-            if open && up {
+            if open && list == .Frequency {
                 v.col("above", ui.Box { h: .Fixed { pt: 0.0 }, justify: .End }) { mut v =>
-                    ui.kit.menu(mut v, "menu", options, .Dark, pick)
+                    menu(mut v, list, options, chosen)
                     v.spacer("gap", .Fill, .Fixed { pt: 4.0 })
                 }
             }
-            ui.kit.select(mut v, "select", label, options, .Some(chosen), open && !up, .Dark, .Toggle(list), pick)
+            let s = v.style(ui.Style {
+                bg: .Some(rgb(WELL)), hover_bg: .Some(rgb(RAISED)), border: .Some(rgb(if open { PRIMARY } else { EDGE })), border_w: 1.0, radius: 8.0
+                pad: ui.Insets.xy(12.0, 7.0), color: .Some(rgb(FG)), font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+                focus_for: v.scope_id().child("select").child("action")
+            })
+            v.stack("select", ui.Box { h: .Fixed { pt: 34.0 } }) { mut v =>
+                v.button_box("action", options[chosen], .Fill, .Fill, s, .Toggle(list))
+                v.describe(if open { ui.EXPANDED } else { 0u8 }, "")
+                v.row("mark", ui.Box { h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { right: 10.0, ..ui.Insets.all(0.0) } }) }) { mut v =>
+                    v.decorative()
+                    v.spacer("lead", .Fill, .Fill)
+                    icon(mut v, "i", if open { .Close } else { .Open }, 15.0, rgb(MUTED))
+                }
+            }
             if open {
+                if list != .Frequency {
+                    v.spacer("gap", .Fill, .Fixed { pt: 4.0 })
+                    menu(mut v, list, options, chosen)
+                }
                 v.key(.Escape, ui.Mods {}, .Toggle(list))
                 // Tab only comes to an open list after the rest of the page: the arrows move in it.
                 // At the ends too, or the key would move the focus.
@@ -567,24 +586,37 @@ priv fn choice(f: Face, mut v: ui.View<Msg>, list: Dropdown, label: str, options
     }
 }
 
-/// Whether the top bar counts the seconds since the last word from the server.
-priv fn contact(f: Face, mut v: ui.View<Msg>) {
-    on_off(f, mut v, "contact", .ShowHeard, .WhatHeard, f.world.show_heard) { on => .ShowHeard(on) }
-}
-
-priv fn debug(f: Face, mut v: ui.View<Msg>) {
-    on_off(f, mut v, "debug", .WireMode, .WhatWire, f.world.show_wire) { on => .ShowWire(on) }
-}
-
-priv fn on_off(f: Face, mut v: ui.View<Msg>, key: str, label: Word, what: Word, on: bool, pick: |bool| -> Msg) {
-    let l = f.world.lang()
-    v.col(key, ui.Box { gap: 4.0, max_w: 420.0 }) { mut v =>
-        v.row("choice", ui.Box { gap: 4.0, align: .Center }) { mut v =>
-            put_line(mut v, "label", l.say(label), 13.0, ui.FACE_MEDIUM, FG)
-            button(mut v, "off", l.say(.Off), if on { .Secondary } else { .Primary }, false, false, pick(false))
-            button(mut v, "on", l.say(.On), if on { .Primary } else { .Secondary }, false, false, pick(true))
+/// The lines of an open list, over the rest of the page.
+priv fn menu(mut v: ui.View<Msg>, list: Dropdown, options: [str], chosen: u64) {
+    let s = v.style(ui.Style {
+        pad: ui.Insets.all(4.0), radius: 8.0, border_w: 1.0, bg: .Some(rgb(RAISED)), border: .Some(rgb(EDGE))
+        shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5, overlay: true, blocks_input: false
+    })
+    v.col("menu", ui.Box { h: .Hug, gap: 2.0, style: s }) { mut v =>
+        for n in 0..options.len() {
+            let here = n == chosen
+            v.row_ix(n, ui.Box { h: .Fixed { pt: 28.0 } }) { mut v =>
+                let id = v.scope_id().child("item")
+                let item = v.style(ui.Style {
+                    font: ui.Font.sized(13.0, if here { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }), pad: ui.Insets.xy(8.0, 5.0)
+                    radius: 5.0, bg: .Some(if here { rgb(PRIMARY_FILL) } else { ui.Color.clear() }), color: .Some(rgb(if here { WHITE } else { FG }))
+                    hover_bg: .Some(rgb(if here { PRIMARY_HOVER } else { EDGE })), focus_for: id
+                })
+                v.button_box("item", options[n], .Fill, .Fill, item, line(list, n))
+                v.describe(if here { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            }
         }
-        put(mut v, "what", l.say(what), 13.0, ui.FACE_REGULAR, MUTED)
+    }
+}
+
+priv fn on_off(f: Face, mut v: ui.View<Msg>, key: str, label: Word, what: Word, on: bool, move msg: Msg) {
+    let l = f.world.lang()
+    v.row(key, ui.Box { gap: 16.0, align: .Center }) { mut v =>
+        v.col("t", ui.Box { gap: 2.0 }) { mut v =>
+            put(mut v, "label", l.say(label), 13.0, ui.FACE_MEDIUM, FG)
+            put(mut v, "what", l.say(what), 12.0, ui.FACE_REGULAR, MUTED)
+        }
+        switch(mut v, "switch", l.say(label), on, move msg)
     }
 }
 
@@ -592,44 +624,46 @@ priv fn on_off(f: Face, mut v: ui.View<Msg>, key: str, label: Word, what: Word, 
 priv fn updates(f: Face, mut v: ui.View<Msg>) {
     let l = f.world.lang()
     let w = f.world
-    v.col("updates", ui.Box { gap: 12.0, max_w: 420.0 }) { mut v =>
-        put(mut v, "title", l.say(.Updates), 18.0, ui.FACE_SEMIBOLD, FG)
-        v.describe_heading()
-        put(mut v, "version", l.with(.VersionN, VERSION), 13.0, ui.FACE_MEDIUM, FG)
-        if w.no_updates is .Some(why) {
-            put(mut v, "none", l.say(why), 13.0, ui.FACE_REGULAR, MUTED)
-            return
+    v.row("head", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+        v.col("t", ui.Box {}) { mut v =>
+            put(mut v, "title", l.say(.Updates), 15.0, ui.FACE_SEMIBOLD, FG)
+            v.describe_heading()
         }
-        let periods: Vec<str> = []
-        let chosen: u64 = 0
-        for n in 0..FREQUENCIES.len() {
-            let h = FREQUENCIES[n]
-            periods.push(if h == 0 { l.say(.Manual) } else { l.count(.EveryHours, h) })
-            if h == w.update_every_h { chosen = n }
+        put(mut v, "version", l.with(.VersionN, VERSION), 12.0, ui.FACE_MEDIUM, MUTED)
+    }
+    if w.no_updates is .Some(why) {
+        put(mut v, "none", l.say(why), 12.0, ui.FACE_REGULAR, MUTED)
+        return
+    }
+    let periods: Vec<str> = []
+    let chosen: u64 = 0
+    for n in 0..FREQUENCIES.len() {
+        let h = FREQUENCIES[n]
+        periods.push(if h == 0 { l.say(.Manual) } else { l.count(.EveryHours, h) })
+        if h == w.update_every_h { chosen = n }
+    }
+    choice(f, mut v, .Frequency, l.say(.LookFor), periods, chosen)
+    let how = if w.update_every_h == 0 { l.with(.OnlyWhenAsked, l.say(.UpdateNow)) } else { l.say(.StartsAlone) }
+    put(mut v, "how", how, 12.0, ui.FACE_REGULAR, MUTED)
+    let (said, color) = match w.search {
+        .NotYet => ("", MUTED)
+        .Looking => (l.say(.Looking), MUTED)
+        .Latest => (l.say(.Latest), OK)
+        .NoAnswer => (l.say(.NoUpdateSite), WARN)
+        .Refused(version) => (l.with(.NotInstalled, version), WARN)
+    }
+    match w.update {
+        .Installed(version) => {
+            put(mut v, "said", l.with(.Installed, version), 13.0, ui.FACE_MEDIUM, OK)
+            button(mut v, "restart", l.say(.Restart), .Primary, true, false, .Restart)
         }
-        choice(f, mut v, .Frequency, l.say(.LookFor), periods, chosen) { n => line(.Frequency, n) }
-        let how = if w.update_every_h == 0 { l.with(.OnlyWhenAsked, l.say(.UpdateNow)) } else { l.say(.StartsAlone) }
-        put(mut v, "how", how, 13.0, ui.FACE_REGULAR, MUTED)
-        let (said, color) = match w.search {
-            .NotYet => ("", MUTED)
-            .Looking => (l.say(.Looking), MUTED)
-            .Latest => (l.say(.Latest), OK)
-            .NoAnswer => (l.say(.NoUpdateSite), WARN)
-            .Refused(version) => (l.with(.NotInstalled, version), WARN)
+        .Available(version) => {
+            put(mut v, "said", l.with(.Available, version), 13.0, ui.FACE_MEDIUM, WARN)
+            button(mut v, "download", l.say(.Download), .Primary, true, false, .OpenReleases)
         }
-        match w.update {
-            .Installed(version) => {
-                put(mut v, "said", l.with(.Installed, version), 13.0, ui.FACE_MEDIUM, OK)
-                button(mut v, "restart", l.say(.Restart), .Primary, true, false, .Restart)
-            }
-            .Available(version) => {
-                put(mut v, "said", l.with(.Available, version), 13.0, ui.FACE_MEDIUM, WARN)
-                button(mut v, "download", l.say(.Download), .Primary, true, false, .OpenReleases)
-            }
-            .None => {
-                if !said.is_empty() { put(mut v, "said", said, 13.0, ui.FACE_MEDIUM, color) }
-                button(mut v, "now", l.say(.UpdateNow), .Secondary, true, w.search is .Looking || w.update_asked, .UpdateNow)
-            }
+        .None => {
+            if !said.is_empty() { put(mut v, "said", said, 13.0, ui.FACE_MEDIUM, color) }
+            button(mut v, "now", l.say(.UpdateNow), .Secondary, true, w.search is .Looking || w.update_asked, .UpdateNow)
         }
     }
 }
@@ -638,38 +672,42 @@ priv fn updates(f: Face, mut v: ui.View<Msg>) {
 priv fn account(f: Face, mut v: ui.View<Msg>) {
     let l = f.world.lang()
     let w = f.world
-    v.col("card", ui.Box { gap: 16.0, max_w: 420.0 }) { mut v =>
-        put(mut v, "title", if f.settings { l.say(.Settings) } else { "SolidPing Display" }, 26.0, ui.FACE_BOLD, FG)
-        v.describe_heading()
-        if f.settings {
-            v.row("now", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-                put_line(mut v, "where", l.with(.SignedInTo, w.account.server), 13.0, ui.FACE_REGULAR, MUTED)
-                button(mut v, "out", l.say(.SignOut), .Secondary, false, false, .SignOut)
-            }
-        } else if w.access_lost {
-            banner(mut v, "lost", l.say(.SignedOut), l.say(.SignInAgain),
-                status_tone(.Warning))
+    if f.settings && !w.access_lost {
+        v.row("now", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            put_line(mut v, "where", l.with(.SignedInTo, w.account.server), 13.0, ui.FACE_MEDIUM, FG)
+            button(mut v, "out", l.say(.SignOut), .Secondary, false, false, .SignOut)
         }
-        match w.sign_in {
-            .Waiting { code, url } => {
-                put(mut v, "how", l.say(.Approve), 14.0,
-                    ui.FACE_REGULAR, MUTED)
-                put(mut v, "code", code, 34.0, ui.FACE_MONO, FG)
-                put(mut v, "url", url, 12.0, ui.FACE_REGULAR, MUTED)
-                button(mut v, "open", l.say(.OpenBrowser), .Primary, true, false, .Open(url.clone()))
-                button(mut v, "cancel", l.say(.Cancel), .Ghost, true, false, .CancelSignIn)
+        hairline(mut v, "line")
+    } else if w.access_lost {
+        banner(mut v, "lost", l.say(.SignedOut), l.say(.SignInAgain), status_tone(.Warning))
+    }
+    match w.sign_in {
+        .Waiting { code, url } => {
+            put(mut v, "how", l.say(.Approve), 13.0, ui.FACE_REGULAR, MUTED)
+            let well = v.style(ui.Style { bg: .Some(rgb(WELL)), border: .Some(rgb(EDGE)), border_w: 1.0, radius: 10.0, pad: ui.Insets.xy(12.0, 14.0) })
+            let big = v.style(ui.Style { color: .Some(rgb(FG)), font: ui.Font.aligned(30.0, ui.FACE_MONO, .Center) })
+            v.col("well", ui.Box { style: well }) { mut v => v.text_box("code", code, .Fill, .Hug, big) }
+            put(mut v, "url", url, 12.0, ui.FACE_REGULAR, MUTED)
+            button(mut v, "open", l.say(.OpenBrowser), .Primary, true, false, .Open(url.clone()))
+            button(mut v, "cancel", l.say(.Cancel), .Ghost, true, false, .CancelSignIn)
+        }
+        _ => {
+            v.col("server-line", ui.Box { gap: 6.0 }) { mut v =>
+                put(mut v, "l", l.say(.Server), 12.0, ui.FACE_MEDIUM, MUTED)
+                field(mut v, "server", l.say(.Server), f.server) { move c => Msg.ServerEdited(move c) }
             }
-            _ => {
-                put(mut v, "l1", l.say(.Server), 13.0, ui.FACE_MEDIUM, MUTED)
-                ui.kit.field(mut v, "server", l.say(.Server), f.server, .Dark) { move c => Msg.ServerEdited(move c) }
-                if f.with_token {
-                    put(mut v, "l2", l.say(.ApiToken), 13.0, ui.FACE_MEDIUM, MUTED)
-                    ui.kit.field(mut v, "token", l.say(.ApiToken), f.token, .Dark) { move c => Msg.TokenEdited(move c) }
+            if f.with_token {
+                v.col("token-line", ui.Box { gap: 6.0 }) { mut v =>
+                    put(mut v, "l", l.say(.ApiToken), 12.0, ui.FACE_MEDIUM, MUTED)
+                    field(mut v, "token", l.say(.ApiToken), f.token) { move c => Msg.TokenEdited(move c) }
                 }
-                if w.sign_in is .Failed(why) { put(mut v, "why", why.say(l), 13.0, ui.FACE_MEDIUM, DOWN) }
-                let starting = w.sign_in is .Starting
-                let label = l.say(if starting { .Connecting } else if f.with_token { .UseToken } else { .SignInBrowser })
-                button(mut v, "go", label, .Primary, true, starting,
+            }
+            if w.sign_in is .Failed(why) { put(mut v, "why", why.say(l), 13.0, ui.FACE_MEDIUM, DOWN) }
+            let starting = w.sign_in is .Starting
+            let label = l.say(if starting { .Connecting } else if f.with_token { .UseToken } else { .SignInBrowser })
+            v.col("do", ui.Box { gap: 4.0 }) { mut v =>
+                // Already signed in, it is not what this screen is for.
+                button(mut v, "go", label, if f.settings { .Secondary } else { .Primary }, true, starting,
                     if f.with_token { .UseToken } else { .SignIn })
                 button(mut v, "other", l.say(if f.with_token { .BrowserInstead } else { .TokenInstead }),
                     .Ghost, true, false, .ToggleToken)
