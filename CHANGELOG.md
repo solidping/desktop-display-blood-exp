@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.9.0...v0.10.0) (2027-01-01)
+
+
+### Features
+
+* ask for the changes of the checks by their final names ([#27](https://github.com/solidping/desktop-display-blood-exp/issues/27)) ([53cc1ff](https://github.com/solidping/desktop-display-blood-exp/commit/53cc1ffcd57766eaf4114904dafc0857bf1f7849))
+
 ## [0.9.0](https://github.com/solidping/desktop-display-blood-exp/compare/v0.8.0...v0.9.0) (2026-12-31)
 
 
