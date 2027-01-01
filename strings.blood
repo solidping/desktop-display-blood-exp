@@ -116,7 +116,7 @@ pub enum Word {
     ConnectingToServer, LastUpdate, MayHaveChanged, OpenIncidents, NotAcknowledged, AllAcknowledged, FailingChecks,
     NoIncident, SilentChecks, NothingElse, AllClear, WasClear, ChecksUp, Warnings, NValidating, Incidents,
     ChecksToSee, AndMore, Acknowledge, Acknowledged, Again, Named, InPlace, IncidentN, Open, Quit, NotSignedIn,
-    MoveProgram, Language, Automatic, ShowHeard, Off, On, WhatHeard, WireMode, WhatWire,
+    MoveProgram, Language, Automatic, ShowHeard, WhatHeard, WireMode, WhatWire,
     WireTitle, WireNone, Updates, VersionN, LookFor, Manual,
     OnlyWhenAsked, EveryHours, StartsAlone, Looking, Latest, NoUpdateSite, NotInstalled, Installed, Available,
     Restart, Download, UpdateNow, NotInBuild, TurnedOff, NoOwnFile, SignedInTo, SignOut, SignedOut, SignInAgain,
@@ -333,8 +333,6 @@ pub fn texts(w: Word) -> [str; 8] {
             "Show last contact", "Dernier contact visible", "Letzten Kontakt zeigen", "Ver último contacto",
             "Mostra ultimo contatto", "Ver último contato", "Pokaż ostatni kontakt", "Toon laatste contact"
         ]
-        .Off => ["Off", "Désactivé", "Aus", "Desactivado", "Disattivato", "Desligado", "Wyłączony", "Uit"]
-        .On => ["On", "Activé", "Ein", "Activado", "Attivo", "Ligado", "Włączony", "Aan"]
         .WhatHeard => [
             "The seconds since the server last sent something, in the top bar.",
             "Les secondes depuis le dernier envoi du serveur, dans la barre du haut.",

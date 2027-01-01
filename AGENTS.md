@@ -12,7 +12,9 @@ server is heard, a colour always with an icon and a word, incidents above failin
 - `wire.blood`: the websocket debug mode, its lines and where its list is. `trace` in `link.blood` feeds it: a new message sent or received goes through it.
 - `actions.blood`: the task for what the user asks (acknowledge, sign in, open a link), and `on_message`.
 - `state.blood`: what the tasks and the window share, behind one mutex. `model.blood`: incidents and checks.
-- `view.blood`: the window. `main.blood`: the loop that copies the shared state when its version moved.
+- `view.blood`: the screens of the window. `look.blood`: its colours, icons, logo and controls. An icon is drawn there, never a
+  system symbol: Linux has none.
+- `main.blood`: the loop that copies the shared state when its version moved.
 - `strings.blood`: every text the user reads, one column for each language of `../esp32-display`, and the choice of the language.
 - `tray.blood`: the icon in the tray or the menu bar, drawn by `native/tray_linux.c` (D-Bus, on its own thread) and
   `native/tray_mac.m`. `native/Info.plist` and `icon.png` make the macOS application (`scripts/package.sh`).

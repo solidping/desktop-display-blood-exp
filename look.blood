@@ -1,0 +1,254 @@
+/// How the window looks: the colours, the icons, the logo and the controls that every screen shares.
+///
+/// The colours are those of the dark theme of the dashboard (`web/dash0/src/index.css` in `../solidping`). The icons are
+/// drawn here because Linux has no symbols of its own: both systems show the same ones.
+namespace display
+
+pub const BG: u32 = 0x060A13
+pub const CARD: u32 = 0x0C131E
+/// A card under the pointer.
+pub const RAISED: u32 = 0x141C2A
+/// What the user fills in: darker than the card around it.
+pub const WELL: u32 = 0x090E19
+pub const LINE: u32 = 0x1F293A
+pub const EDGE: u32 = 0x2A354A
+pub const FG: u32 = 0xEDF2F9
+pub const MUTED: u32 = 0x92A0B1
+pub const WHITE: u32 = 0xFFFFFF
+pub const PRIMARY: u32 = 0x57A8FF
+pub const PRIMARY_FILL: u32 = 0x2867E4
+pub const PRIMARY_HOVER: u32 = 0x3B78F0
+pub const DOWN: u32 = 0xF14D4C
+pub const DEGRADED: u32 = 0xFD8537
+pub const WARN: u32 = 0xEDB417
+pub const LOST: u32 = 0x9D94F5
+pub const OK: u32 = 0x45BA50
+
+pub fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+@derive(Copy, Eq, Show)
+pub enum Icon { Check, Cross, Alert, Silent, Refresh, Up, Down, Left, Leave, Sliders, Open, Close }
+
+/// A colour, its dark background, and the icon that goes with it: colour never speaks alone.
+@derive(Copy)
+pub struct Tone { pub ink: u32, pub tint: u32, pub icon: Icon }
+
+pub fn status_tone(s: Status) -> Tone {
+    match s {
+        .Down => Tone { ink: DOWN, tint: 0x2C1B24, icon: .Cross }
+        .Degraded => Tone { ink: DEGRADED, tint: 0x2E2322, icon: .Alert }
+        .Warning => Tone { ink: WARN, tint: 0x2B291D, icon: .Alert }
+        .Validating => Tone { ink: PRIMARY, tint: 0x16283E, icon: .Refresh }
+        .NoData => Tone { ink: LOST, tint: 0x20253C, icon: .Silent }
+        .Up => Tone { ink: OK, tint: 0x142A25, icon: .Check }
+    }
+}
+
+pub fn kind_tone(k: Kind) -> Tone {
+    match k {
+        .Critical | .Down => status_tone(.Down)
+        .Major | .Degraded => status_tone(.Degraded)
+        .Minor | .SloBurn => status_tone(.Warning)
+    }
+}
+
+pub fn put(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32) {
+    let s = v.style(ui.Style { color: .Some(rgb(color)), font: ui.Font.sized(size, face) })
+    v.text(key, text, s)
+}
+
+/// One line that takes the width left and stops at the edge.
+pub fn put_line(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: u32) {
+    let s = v.style(ui.Style { color: .Some(rgb(color)), font: ui.Font.sized(size, face) })
+    v.text_box(key, text, .Fill, .Fixed { pt: std.f32.round(size * 1.4) }, s)
+}
+
+/// Lines through these points, on a grid of 24 by 24.
+priv fn path(mut c: ui.canvas.Ctx, points: [(f32, f32)], st: ui.canvas.StrokeStyle) {
+    let k = c.bounds.w / 24.0
+    for n in 1..points.len() {
+        let (ax, ay) = points[n - 1]
+        let (bx, by) = points[n]
+        c.line(ui.canvas.Pt.new(ax * k, ay * k), ui.canvas.Pt.new(bx * k, by * k), st)
+    }
+}
+
+pub fn icon(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, color: ui.Color) {
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let k = size / 24.0
+        let st = ui.canvas.StrokeStyle { width: std.f32.max(2.25 * k, 1.5), ink: color, caps: ui.CAP_ROUND }
+        match name {
+            .Check => path(mut c, [(20.0, 6.5), (9.5, 17.0), (4.0, 11.5)], st)
+            .Cross => {
+                path(mut c, [(18.0, 6.0), (6.0, 18.0)], st)
+                path(mut c, [(6.0, 6.0), (18.0, 18.0)], st)
+            }
+            .Alert => {
+                path(mut c, [(12.0, 3.5), (22.0, 20.5), (2.0, 20.5), (12.0, 3.5)], st)
+                path(mut c, [(12.0, 10.0), (12.0, 13.5)], st)
+                path(mut c, [(12.0, 17.0), (12.0, 17.1)], st)
+            }
+            .Silent => path(mut c, [(5.0, 12.0), (19.0, 12.0)], st)
+            .Refresh => {
+                c.arc(ui.canvas.Pt.new(12.0 * k, 12.0 * k), 8.5 * k, 0.2, 5.8, st)
+                path(mut c, [(20.5, 3.0), (20.5, 8.0), (15.5, 8.0)], st)
+            }
+            .Up => { path(mut c, [(12.0, 19.0), (12.0, 5.0)], st); path(mut c, [(5.5, 11.5), (12.0, 5.0), (18.5, 11.5)], st) }
+            .Down => { path(mut c, [(12.0, 5.0), (12.0, 19.0)], st); path(mut c, [(5.5, 12.5), (12.0, 19.0), (18.5, 12.5)], st) }
+            .Left => { path(mut c, [(19.0, 12.0), (5.0, 12.0)], st); path(mut c, [(11.5, 5.5), (5.0, 12.0), (11.5, 18.5)], st) }
+            .Leave => { path(mut c, [(7.0, 17.0), (17.0, 7.0)], st); path(mut c, [(8.0, 7.0), (17.0, 7.0), (17.0, 16.0)], st) }
+            .Sliders => {
+                path(mut c, [(3.0, 7.0), (12.0, 7.0)], st)
+                path(mut c, [(18.0, 7.0), (21.0, 7.0)], st)
+                path(mut c, [(3.0, 17.0), (6.0, 17.0)], st)
+                path(mut c, [(12.0, 17.0), (21.0, 17.0)], st)
+                c.arc(ui.canvas.Pt.new(15.0 * k, 7.0 * k), 3.0 * k, 0.0, 6.2832, st)
+                c.arc(ui.canvas.Pt.new(9.0 * k, 17.0 * k), 3.0 * k, 0.0, 6.2832, st)
+            }
+            .Open => path(mut c, [(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)], st)
+            .Close => path(mut c, [(6.0, 15.0), (12.0, 9.0), (18.0, 15.0)], st)
+        }
+    }
+    v.decorative()
+}
+
+/// An icon on a round background.
+pub fn badge(mut v: ui.View<Msg>, key: str, name: Icon, size: f32, ink: ui.Color, back: ui.Color) {
+    let s = v.style(ui.Style { bg: .Some(back), corners: .Circle })
+    v.row(key, ui.Box { align: .Center, justify: .Center, style: s, ..ui.Box.fixed(size, size) }) { mut v =>
+        icon(mut v, "i", name, std.f32.round(size * 0.54), ink)
+    }
+}
+
+/// The right half of the shield of `native/icon.png`, from its top to its tip, on the same grid of 512 by 512.
+const SHIELD: [(f32, f32); 15] = [
+    (256.0, 54.0), (300.0, 78.0), (350.0, 97.0), (400.0, 109.0), (428.0, 114.0), (437.0, 125.0), (436.0, 165.0)
+    (430.0, 225.0), (420.0, 272.0), (403.0, 315.0), (378.0, 357.0), (345.0, 393.0), (305.0, 422.0), (270.0, 439.0)
+    (256.0, 444.0)
+]
+
+/// The shield at this scale around its middle, darker towards the tip.
+priv fn shield(mut c: ui.canvas.Ctx, scale: f32, top: ui.Color, tip: ui.Color) {
+    let heart = spot(c, 256.0, 249.0)
+    let middle = top.mix_srgb(tip, 0.5)
+    let inside = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA
+    for n in 1..SHIELD.len() {
+        let (ax, ay) = SHIELD[n - 1]
+        let (bx, by) = SHIELD[n]
+        let high = 249.0 + (ay - 249.0) * scale
+        let low = 249.0 + (by - 249.0) * scale
+        let from = top.mix_srgb(tip, (ay - 54.0) / 390.0)
+        let to = top.mix_srgb(tip, (by - 54.0) / 390.0)
+        for side in [scale, 0.0 - scale] {
+            let a = spot(c, 256.0 + (ax - 256.0) * side, high)
+            let b = spot(c, 256.0 + (bx - 256.0) * side, low)
+            c.tri(heart, a, b, middle, from, to, inside)
+            // The edge of a triangle has steps, the one of a line has none.
+            c.line(a, b, ui.canvas.StrokeStyle { width: 1.5, ink: from.mix_srgb(to, 0.5), caps: ui.CAP_ROUND })
+        }
+    }
+}
+
+/// A point of the grid of the icon, whose shield goes from 49 to 449.
+priv fn spot(c: ui.canvas.Ctx, x: f32, y: f32) -> ui.canvas.Pt {
+    let k = c.bounds.h / 400.0
+    ui.canvas.Pt.new(c.bounds.w / 2.0 + (x - 256.0) * k, (y - 49.0) * k)
+}
+
+/// The logo of SolidPing, in its own colours.
+pub fn logo(mut v: ui.View<Msg>, key: str, height: f32) {
+    v.canvas_static(key, ui.Size { w: height * 0.92, h: height }) { mut c =>
+        shield(mut c, 1.0, rgb(0xFF7DA2), rgb(0xFF7DA2))
+        shield(mut c, 0.84, rgb(0xFF5C8D), rgb(0xE22F5C))
+        let k = height / 400.0
+        let st = ui.canvas.StrokeStyle { width: 24.0 * k, ink: rgb(WHITE), caps: ui.CAP_ROUND }
+        let beat: [(f32, f32); 8] = [(88.0, 257.0), (136.0, 257.0), (178.0, 268.0), (206.0, 152.0), (253.0, 336.0), (280.0, 244.0), (330.0, 275.0), (424.0, 257.0)]
+        let tick: [(f32, f32); 3] = [(300.0, 184.0), (334.0, 222.0), (402.0, 152.0)]
+        for line in [beat[..], tick[..]] {
+            for n in 1..line.len() {
+                let (ax, ay) = line[n - 1]
+                let (bx, by) = line[n]
+                c.line(spot(c, ax, ay), spot(c, bx, by), st)
+            }
+        }
+    }
+    v.decorative()
+}
+
+/// A group of things that go together.
+pub fn card(mut v: ui.View<Msg>, key: str, gap: f32, pad: ui.Insets, body: |mut ui.View<Msg>| -> ()) {
+    let s = v.style(ui.Style { bg: .Some(rgb(CARD)), border: .Some(rgb(LINE)), border_w: 1.0, radius: 12.0, pad })
+    v.col(key, ui.Box { gap, style: s }) { mut v => body(mut v) }
+}
+
+/// A thin line between two parts of a card.
+pub fn hairline(mut v: ui.View<Msg>, key: str) {
+    let s = v.style(ui.Style { bg: .Some(rgb(LINE)) })
+    v.rect(key, ui.Box { h: .Fixed { pt: 1.0 }, style: s })
+}
+
+@derive(Copy, Eq)
+pub enum Look { Primary, Secondary, Ghost }
+
+/// A button in the colours of SolidPing. The kit's own accent is red, which means "down" here.
+pub fn button(mut v: ui.View<Msg>, key: str, label: str, look: Look, large: bool, disabled: bool, move msg: Msg) {
+    button_of(mut v, key, label, look, if large { 38.0 } else { 28.0 }, disabled, move msg)
+}
+
+/// A button of this height: 38 on a line of its own, 28 in one, 24 in the top bar.
+pub fn button_of(mut v: ui.View<Msg>, key: str, label: str, look: Look, height: f32, disabled: bool, move msg: Msg) {
+    let large = height > 30.0
+    let (bg, hover, border, ink) = match look {
+        .Primary => (rgb(PRIMARY_FILL), rgb(PRIMARY_HOVER), ui.Color.clear(), WHITE)
+        .Secondary => (rgb(RAISED), rgb(EDGE), rgb(EDGE), FG)
+        .Ghost => (ui.Color.clear(), rgb(RAISED), ui.Color.clear(), MUTED)
+    }
+    let id = v.scope_id().child(key)
+    let s = v.style(ui.Style {
+        font: ui.Font.aligned(if large { 14.0 } else { 13.0 }, ui.FACE_MEDIUM, .Center), bg: .Some(if disabled { rgb(RAISED) } else { bg })
+        hover_bg: if disabled { .None } else { .Some(hover) }, color: .Some(rgb(if disabled { MUTED } else { ink }))
+        hover_color: if disabled { .None } else { .Some(rgb(if look == .Primary { WHITE } else { FG })) }
+        border: .Some(border), border_w: if look == .Secondary { 1.0 } else { 0.0 }
+        radius: if large { 8.0 } else { 6.0 }, focus_for: id
+        pad: if large { ui.Insets.xy(16.0, 9.0) } else { ui.Insets.xy(12.0, (height - 18.0) / 2.0) }
+    })
+    let w: ui.Sizing = if large { .Fill } else { .Hug }
+    let h: ui.Sizing = .Fixed { pt: height }
+    if disabled { v.text_box(key, label, w, h, s) } else { v.button_box(key, label, w, h, s, move msg) }
+}
+
+/// A field to type in.
+pub fn field(mut v: ui.View<Msg>, key: str, label: str, f: ui.TextField, send: |move ui.FieldChange| -> Msg) {
+    let id = v.scope_id().child(key)
+    let style = v.style(ui.Style {
+        pad: ui.Insets.xy(12.0, 8.0), radius: 8.0, focus_for: id, bg: .Some(rgb(WELL)), color: .Some(rgb(if f.value.is_empty() { MUTED } else { FG }))
+        border_w: 1.0, border: .Some(rgb(EDGE)), caret_ink: .Some(rgb(PRIMARY))
+    })
+    v.text_field(key, label, f, .{ style }) { move c => send(move c) }
+}
+
+/// A switch at the end of a line. Its side says its state, not only its colour.
+pub fn switch(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg) {
+    let track = v.style(ui.Style {
+        bg: .Some(rgb(if on { PRIMARY_FILL } else { EDGE })), hover_bg: .Some(rgb(if on { PRIMARY_HOVER } else { MUTED }))
+        corners: .Capsule, pad: ui.Insets.all(2.0)
+    })
+    let thumb = v.style(ui.Style { bg: .Some(rgb(WHITE)), corners: .Circle, animate: true })
+    v.row(key, ui.Box { align: .Center, justify: if on { .End } else { .Start }, style: track, ..ui.Box.fixed(36.0, 20.0) }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        v.describe_switch(on)
+        v.rect("thumb", ui.Box { style: thumb, ..ui.Box.fixed(16.0, 16.0) })
+    }
+}
+
+/// A button of the top bar. Its word is at least this wide.
+pub fn quiet(mut v: ui.View<Msg>, key: str, name: Icon, label: str, wide: f32, move msg: Msg) {
+    let s = v.style(ui.Style { hover_bg: .Some(rgb(RAISED)), radius: 6.0, pad: ui.Insets.xy(9.0, 3.0), focus_for: v.scope_id().child(key) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, gap: 6.0, align: .Center, style: s }) { mut v =>
+        v.on_click(move msg)
+        v.describe_label(label)
+        icon(mut v, "i", name, 13.0, rgb(MUTED))
+        v.col("t", ui.Box { w: .Hug, min_w: wide }) { mut v => put(mut v, "t", label, 13.0, ui.FACE_MEDIUM, MUTED) }
+    }
+}
