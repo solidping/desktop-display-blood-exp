@@ -14,10 +14,10 @@ priv const SILENCE_S: u64 = 40
 priv const FETCH_ANYWAY_S: u64 = 3600
 /// The same with a server that also announces every run of every check. It may not announce every change.
 priv const FETCH_ANYWAY_OLD_SERVER_S: u64 = 300
-/// The kinds leave out `results`, the runs that change nothing.
+/// The kinds leave out `result_added`: a run that changes nothing sends nothing.
 priv const SUBSCRIPTIONS: [str; 2] = [
     "{\"type\":\"subscribe\",\"entity\":\"incidents\"}",
-    "{\"type\":\"subscribe\",\"entity\":\"checks\",\"kinds\":[\"created\",\"deleted\",\"config\",\"status\"]}",
+    "{\"type\":\"subscribe\",\"entity\":\"checks\",\"kinds\":[\"created\",\"updated\",\"deleted\",\"status_changed\"]}",
 ]
 /// Without a websocket.
 priv const POLL_S: u64 = 30
@@ -64,7 +64,7 @@ pub fn read_message(text: str) -> Option<Ask> {
     let kind = text_at(v, "type")
     if kind == "hello" { return .Some(.Hello) }
     if kind == "resync" { return .Some(.Everything) }
-    // Servers before 0.81 ignore the kinds and confirm the subscription without them.
+    // Servers before 0.82 ignore the kinds and confirm the subscription without them.
     if kind == "subscribed" { return .Some(if v.get_view("kinds").is_some() { .OnlyChanges } else { .Nothing }) }
     if kind != "update" { return .Some(.Nothing) }
     // Those servers also say when a check ran without changing anything.
